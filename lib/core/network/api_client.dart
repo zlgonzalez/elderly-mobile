@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,31 +22,111 @@ class ConnectionTestResult {
 }
 
 /// Central HTTP Client for backend microservices.
-/// Provides standardized authentication headers, JSON encoding/decoding, and error handling.
+/// Provides standardized authentication headers, JSON encoding/decoding,
+/// epoch-guarded coalesced 401 token refresh, and typed error handling.
 class ApiClient {
-  /// Shared session state preserved across base URL updates so signed-in users remain authenticated.
   static String? _sharedAuthToken;
-  static String? _sharedInstitutionId = '00000000-0000-0000-0000-000000000001';
+  static String? _sharedRefreshToken;
+  static String? _sharedInstitutionId;
+  static String? _sharedBaseUrl;
   static String? _resolvedLocalBaseUrl;
+
+  /// Monotonic session epoch incremented on every logout / token clear to
+  /// prevent in-flight 401 refresh calls from resurrecting a logged-out session.
+  static int _sessionEpoch = 0;
+  static int _lastUnauthorizedEpoch = -1;
+
+  /// Optional hooks registered by AuthNotifier for 401 handling.
+  static Future<bool> Function()? _sharedRefreshHandler;
+  static VoidCallback? _sharedUnauthorizedHandler;
+  static Object? _sharedHandlerOwner;
+  static Future<bool>? _refreshInFlight;
 
   final String baseUrl;
   String? _authToken;
+  String? _refreshToken;
   String? _activeInstitutionId;
   final Duration requestTimeout;
   final http.Client? _httpClient;
+  final bool _ownsHttpClient;
+  final Future<bool> Function()? _onRefreshToken;
+  final VoidCallback? _onUnauthorized;
 
   ApiClient({
     required this.baseUrl,
     String? initialAuthToken,
+    String? initialRefreshToken,
     String? initialInstitutionId,
     this.requestTimeout = const Duration(seconds: 4),
     http.Client? httpClient,
-  })  : _authToken = initialAuthToken ?? _sharedAuthToken,
-        _activeInstitutionId = initialInstitutionId ?? _sharedInstitutionId,
-        _httpClient = httpClient ?? TelemetryHttpClient();
+    Future<bool> Function()? onRefreshToken,
+    VoidCallback? onUnauthorized,
+  })  : _httpClient = httpClient ?? TelemetryHttpClient(),
+        _ownsHttpClient = httpClient == null,
+        _onRefreshToken = onRefreshToken,
+        _onUnauthorized = onUnauthorized {
+    // FR-006: Clear shared auth tokens immediately if base URL changed.
+    if (_sharedBaseUrl != null && _sharedBaseUrl != baseUrl) {
+      clearSharedSession();
+    }
+    _sharedBaseUrl = baseUrl;
+    _authToken = initialAuthToken ?? _sharedAuthToken;
+    _refreshToken = initialRefreshToken ?? _sharedRefreshToken;
+    _activeInstitutionId = initialInstitutionId ?? _sharedInstitutionId;
+  }
+
+  static String? get sharedAuthToken => _sharedAuthToken;
+  static String? get sharedRefreshToken => _sharedRefreshToken;
+  static int get sessionEpoch => _sessionEpoch;
+
+  /// Clears all shared auth tokens and institution state (e.g., on base URL change or logout).
+  static void clearSharedSession() {
+    _sessionEpoch++;
+    _sharedAuthToken = null;
+    _sharedRefreshToken = null;
+    _sharedInstitutionId = null;
+    _resolvedLocalBaseUrl = null;
+    _refreshInFlight = null;
+  }
+
+  /// Registers process-wide 401 refresh and unauthorized callbacks.
+  static void configureAuthHandlers({
+    Object? owner,
+    Future<bool> Function()? onRefreshToken,
+    VoidCallback? onUnauthorized,
+  }) {
+    _sharedHandlerOwner = owner;
+    _sharedRefreshHandler = onRefreshToken;
+    _sharedUnauthorizedHandler = onUnauthorized;
+  }
+
+  /// Clears process-wide handlers only if owned by [owner].
+  static void clearAuthHandlers({Object? owner}) {
+    if (owner == null || identical(_sharedHandlerOwner, owner)) {
+      _sharedHandlerOwner = null;
+      _sharedRefreshHandler = null;
+      _sharedUnauthorizedHandler = null;
+    }
+  }
+
+  @visibleForTesting
+  static void resetForTesting() {
+    clearSharedSession();
+    _sharedBaseUrl = null;
+    _lastUnauthorizedEpoch = -1;
+    clearAuthHandlers();
+  }
+
+  void close() {
+    if (_ownsHttpClient) {
+      _httpClient?.close();
+    }
+  }
 
   String? get authToken => _authToken;
+  String? get refreshToken => _refreshToken;
   String? get activeInstitutionId => _activeInstitutionId;
+
   String get _effectiveBaseUrl =>
       ((baseUrl == 'http://127.0.0.1:8080/api/v1' ||
                   baseUrl == 'http://10.0.2.2:8080/api/v1') &&
@@ -53,14 +134,29 @@ class ApiClient {
           ? _resolvedLocalBaseUrl!
           : baseUrl;
 
-  void setAuthToken(String token) {
+  void setAuthToken(String token, {String? refreshToken}) {
     _authToken = token;
     _sharedAuthToken = token;
+    if (refreshToken != null) {
+      _refreshToken = refreshToken;
+      _sharedRefreshToken = refreshToken;
+    }
+  }
+
+  void setRefreshToken(String? refreshToken) {
+    _refreshToken = refreshToken;
+    _sharedRefreshToken = refreshToken;
   }
 
   void clearAuthToken() {
+    _sessionEpoch++;
     _authToken = null;
+    _refreshToken = null;
+    _activeInstitutionId = null;
     _sharedAuthToken = null;
+    _sharedRefreshToken = null;
+    _sharedInstitutionId = null;
+    _refreshInFlight = null;
   }
 
   void setActiveInstitutionId(String? institutionId) {
@@ -69,15 +165,18 @@ class ApiClient {
   }
 
   Map<String, String> get _headers {
+    // Keep instance token synced with shared rotated token across multi-instance clients.
+    final effectiveToken = _sharedAuthToken ?? _authToken;
+    final effectiveInstitution = _sharedInstitutionId ?? _activeInstitutionId;
     final headers = <String, String>{
       'Content-Type': 'application/json',
       'Accept': 'application/json',
     };
-    if (_authToken != null && _authToken!.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $_authToken';
+    if (effectiveToken != null && effectiveToken.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $effectiveToken';
     }
-    if (_activeInstitutionId != null && _activeInstitutionId!.isNotEmpty) {
-      headers['X-Institution-ID'] = _activeInstitutionId!;
+    if (effectiveInstitution != null && effectiveInstitution.isNotEmpty) {
+      headers['X-Institution-ID'] = effectiveInstitution;
     }
     return headers;
   }
@@ -86,7 +185,13 @@ class ApiClient {
     if (pathOrUrl == null || pathOrUrl.isEmpty) {
       return '';
     }
-    if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) {
+    if (pathOrUrl.startsWith('https://')) {
+      return pathOrUrl;
+    }
+    if (pathOrUrl.startsWith('http://')) {
+      if (kReleaseMode) {
+        return pathOrUrl.replaceFirst('http://', 'https://');
+      }
       return pathOrUrl;
     }
     if (pathOrUrl.startsWith('assets/')) {
@@ -95,11 +200,12 @@ class ApiClient {
     try {
       final baseUri = Uri.parse(_effectiveBaseUrl);
       final cleanPath = pathOrUrl.startsWith('/') ? pathOrUrl : '/$pathOrUrl';
+      final scheme = kReleaseMode ? 'https' : baseUri.scheme;
       final portSuffix =
           (baseUri.hasPort && baseUri.port != 80 && baseUri.port != 443)
               ? ':${baseUri.port}'
               : '';
-      return '${baseUri.scheme}://${baseUri.host}$portSuffix$cleanPath';
+      return '$scheme://${baseUri.host}$portSuffix$cleanPath';
     } catch (_) {
       return pathOrUrl;
     }
@@ -125,16 +231,61 @@ class ApiClient {
     return uri;
   }
 
-  List<String> _candidateFallbackBases() {
-    if (kReleaseMode || !_effectiveBaseUrl.toLowerCase().startsWith('http://')) {
-      return const [];
+  bool _isAuthBypassEndpoint(String endpoint) {
+    final normalized = endpoint.toLowerCase();
+    return normalized.startsWith('/auth/login') ||
+        normalized.startsWith('/auth/refresh') ||
+        normalized.startsWith('/auth/logout') ||
+        normalized.startsWith('/auth/onboarding');
+  }
+
+  /// Coalesces concurrent 401 refresh attempts into a single in-flight refresh call,
+  /// guarded by [_sessionEpoch] so a logout/clear cannot be resurrected.
+  Future<bool> _attemptTokenRefresh() async {
+    final handler = _onRefreshToken ?? _sharedRefreshHandler;
+    if (handler == null) return false;
+
+    final existingInFlight = _refreshInFlight;
+    if (existingInFlight != null) {
+      final refreshed = await existingInFlight;
+      if (refreshed) {
+        _authToken = _sharedAuthToken ?? _authToken;
+        _refreshToken = _sharedRefreshToken ?? _refreshToken;
+      }
+      return refreshed;
     }
-    const candidates = <String>[
-      'http://127.0.0.1:8080/api/v1',
-      'http://10.0.2.2:8080/api/v1',
-      'http://localhost:8080/api/v1',
-    ];
-    return candidates.where((c) => c != _effectiveBaseUrl).toList();
+
+    final epochAtStart = _sessionEpoch;
+    final completer = Completer<bool>();
+    final future = completer.future;
+    _refreshInFlight = future;
+    try {
+      final refreshed = await handler();
+      final stillSameSession = refreshed && epochAtStart == _sessionEpoch;
+      if (stillSameSession) {
+        _authToken = _sharedAuthToken ?? _authToken;
+        _refreshToken = _sharedRefreshToken ?? _refreshToken;
+      }
+      completer.complete(stillSameSession);
+      return stillSameSession;
+    } catch (_) {
+      completer.complete(false);
+      return false;
+    } finally {
+      if (identical(_refreshInFlight, future)) {
+        _refreshInFlight = null;
+      }
+    }
+  }
+
+  void _triggerUnauthorized(int epochAtRequest) {
+    // Only trigger unauthorized callback once per session epoch.
+    if (_lastUnauthorizedEpoch == epochAtRequest) {
+      return;
+    }
+    _lastUnauthorizedEpoch = epochAtRequest;
+    clearAuthToken();
+    (_onUnauthorized ?? _sharedUnauthorizedHandler)?.call();
   }
 
   /// Tests reachability of a candidate base URL (or this client's `baseUrl`)
@@ -193,39 +344,82 @@ class ApiClient {
     }
   }
 
+  Future<dynamic> _executeWithAuthRetry({
+    required String method,
+    required String endpoint,
+    required Future<http.Response> Function(Map<String, String> headers) send,
+    required Duration timeout,
+  }) async {
+    final uri = _buildUri(endpoint);
+    final epochAtRequest = _sessionEpoch;
+    final sentToken = _sharedAuthToken ?? _authToken;
+    try {
+      final response = await send(_headers).timeout(timeout);
+      if (response.statusCode == 401 && !_isAuthBypassEndpoint(endpoint)) {
+        // If another request already rotated the token while this one was in flight,
+        // retry directly with the rotated token instead of triggering a duplicate refresh.
+        if (_sharedAuthToken != null &&
+            _sharedAuthToken != sentToken &&
+            epochAtRequest == _sessionEpoch) {
+          _authToken = _sharedAuthToken;
+          final retryResponse = await send(_headers).timeout(timeout);
+          if (retryResponse.statusCode == 401) {
+            _triggerUnauthorized(epochAtRequest);
+          }
+          return _handleResponse(retryResponse);
+        }
+
+        final refreshed = await _attemptTokenRefresh();
+        if (refreshed) {
+          final retryResponse = await send(_headers).timeout(timeout);
+          if (retryResponse.statusCode == 401) {
+            _triggerUnauthorized(epochAtRequest);
+          }
+          return _handleResponse(retryResponse);
+        } else {
+          _triggerUnauthorized(epochAtRequest);
+        }
+      }
+      return _handleResponse(response);
+    } on ApiException {
+      rethrow;
+    } on TimeoutException catch (e) {
+      if (kDebugMode) {
+        debugPrint('[ApiClient] $method $uri timed out: $e');
+      }
+      throw ApiException(
+        statusCode: 0,
+        message: 'Request timed out. Please check your connection and try again.',
+        isNetworkError: true,
+        isTimeout: true,
+      );
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[ApiClient] $method $uri failed: $e');
+      }
+      throw ApiException(
+        statusCode: 0,
+        message: 'Unable to reach server. Please check your connection and try again.',
+        isNetworkError: true,
+      );
+    }
+  }
+
   Future<dynamic> get(String endpoint,
       {Map<String, dynamic>? queryParameters}) async {
     final uri = _buildUri(endpoint, queryParameters);
     if (kDebugMode) {
       debugPrint(
-          '[ApiClient] GET $uri (token: ${_authToken != null ? "yes" : "no"})');
+          '[ApiClient] GET $uri (token: ${(_sharedAuthToken ?? _authToken) != null ? "yes" : "no"})');
     }
-    try {
-      final response = _httpClient != null
-          ? await _httpClient
-              .get(uri, headers: _headers)
-              .timeout(requestTimeout)
-          : await http.get(uri, headers: _headers).timeout(requestTimeout);
-      return _handleResponse(response);
-    } catch (e) {
-      if (_httpClient == null && e is! ApiException) {
-        for (final fallbackBase in _candidateFallbackBases()) {
-          try {
-            final fallbackUri =
-                _buildUri(endpoint, queryParameters, fallbackBase);
-            final response = await http
-                .get(fallbackUri, headers: _headers)
-                .timeout(const Duration(seconds: 2));
-            _resolvedLocalBaseUrl = fallbackBase;
-            return _handleResponse(response);
-          } catch (_) {}
-        }
-      }
-      if (kDebugMode) {
-        debugPrint('[ApiClient] GET $uri failed: $e');
-      }
-      rethrow;
-    }
+    return _executeWithAuthRetry(
+      method: 'GET',
+      endpoint: endpoint,
+      timeout: requestTimeout,
+      send: (headers) => _httpClient != null
+          ? _httpClient.get(uri, headers: headers)
+          : http.get(uri, headers: headers),
+    );
   }
 
   Future<dynamic> post(String endpoint,
@@ -238,34 +432,14 @@ class ApiClient {
       debugPrint('[ApiClient] POST $uri');
     }
     final encodedBody = body != null ? jsonEncode(body) : null;
-    try {
-      final response = _httpClient != null
-          ? await _httpClient
-              .post(uri, headers: _headers, body: encodedBody)
-              .timeout(effectiveTimeout)
-          : await http
-              .post(uri, headers: _headers, body: encodedBody)
-              .timeout(effectiveTimeout);
-      return _handleResponse(response);
-    } catch (e) {
-      if (_httpClient == null && e is! ApiException) {
-        for (final fallbackBase in _candidateFallbackBases()) {
-          try {
-            final fallbackUri =
-                _buildUri(endpoint, queryParameters, fallbackBase);
-            final response = await http
-                .post(fallbackUri, headers: _headers, body: encodedBody)
-                .timeout(const Duration(seconds: 2));
-            _resolvedLocalBaseUrl = fallbackBase;
-            return _handleResponse(response);
-          } catch (_) {}
-        }
-      }
-      if (kDebugMode) {
-        debugPrint('[ApiClient] POST $uri failed: $e');
-      }
-      rethrow;
-    }
+    return _executeWithAuthRetry(
+      method: 'POST',
+      endpoint: endpoint,
+      timeout: effectiveTimeout,
+      send: (headers) => _httpClient != null
+          ? _httpClient.post(uri, headers: headers, body: encodedBody)
+          : http.post(uri, headers: headers, body: encodedBody),
+    );
   }
 
   Future<dynamic> patch(String endpoint,
@@ -275,34 +449,14 @@ class ApiClient {
       debugPrint('[ApiClient] PATCH $uri');
     }
     final encodedBody = body != null ? jsonEncode(body) : null;
-    try {
-      final response = _httpClient != null
-          ? await _httpClient
-              .patch(uri, headers: _headers, body: encodedBody)
-              .timeout(requestTimeout)
-          : await http
-              .patch(uri, headers: _headers, body: encodedBody)
-              .timeout(requestTimeout);
-      return _handleResponse(response);
-    } catch (e) {
-      if (_httpClient == null && e is! ApiException) {
-        for (final fallbackBase in _candidateFallbackBases()) {
-          try {
-            final fallbackUri =
-                _buildUri(endpoint, queryParameters, fallbackBase);
-            final response = await http
-                .patch(fallbackUri, headers: _headers, body: encodedBody)
-                .timeout(const Duration(seconds: 2));
-            _resolvedLocalBaseUrl = fallbackBase;
-            return _handleResponse(response);
-          } catch (_) {}
-        }
-      }
-      if (kDebugMode) {
-        debugPrint('[ApiClient] PATCH $uri failed: $e');
-      }
-      rethrow;
-    }
+    return _executeWithAuthRetry(
+      method: 'PATCH',
+      endpoint: endpoint,
+      timeout: requestTimeout,
+      send: (headers) => _httpClient != null
+          ? _httpClient.patch(uri, headers: headers, body: encodedBody)
+          : http.patch(uri, headers: headers, body: encodedBody),
+    );
   }
 
   Future<dynamic> put(String endpoint,
@@ -311,22 +465,15 @@ class ApiClient {
     if (kDebugMode) {
       debugPrint('[ApiClient] PUT $uri');
     }
-    try {
-      final encodedBody = body != null ? jsonEncode(body) : null;
-      final response = _httpClient != null
-          ? await _httpClient
-              .put(uri, headers: _headers, body: encodedBody)
-              .timeout(requestTimeout)
-          : await http
-              .put(uri, headers: _headers, body: encodedBody)
-              .timeout(requestTimeout);
-      return _handleResponse(response);
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('[ApiClient] PUT $uri failed: $e');
-      }
-      rethrow;
-    }
+    final encodedBody = body != null ? jsonEncode(body) : null;
+    return _executeWithAuthRetry(
+      method: 'PUT',
+      endpoint: endpoint,
+      timeout: requestTimeout,
+      send: (headers) => _httpClient != null
+          ? _httpClient.put(uri, headers: headers, body: encodedBody)
+          : http.put(uri, headers: headers, body: encodedBody),
+    );
   }
 
   Future<dynamic> delete(String endpoint,
@@ -335,19 +482,14 @@ class ApiClient {
     if (kDebugMode) {
       debugPrint('[ApiClient] DELETE $uri');
     }
-    try {
-      final response = _httpClient != null
-          ? await _httpClient
-              .delete(uri, headers: _headers)
-              .timeout(requestTimeout)
-          : await http.delete(uri, headers: _headers).timeout(requestTimeout);
-      return _handleResponse(response);
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('[ApiClient] DELETE $uri failed: $e');
-      }
-      rethrow;
-    }
+    return _executeWithAuthRetry(
+      method: 'DELETE',
+      endpoint: endpoint,
+      timeout: requestTimeout,
+      send: (headers) => _httpClient != null
+          ? _httpClient.delete(uri, headers: headers)
+          : http.delete(uri, headers: headers),
+    );
   }
 
   dynamic _handleResponse(http.Response response) {
@@ -383,11 +525,15 @@ class ApiException implements Exception {
   final int statusCode;
   final String message;
   final Map<String, dynamic>? body;
+  final bool isNetworkError;
+  final bool isTimeout;
 
   const ApiException({
     required this.statusCode,
     required this.message,
     this.body,
+    this.isNetworkError = false,
+    this.isTimeout = false,
   });
 
   @override
@@ -396,6 +542,8 @@ class ApiException implements Exception {
 
 /// Riverpod provider for ApiClient configured with AppConfig.apiBaseUrl
 final apiClientProvider = Provider<ApiClient>((ref) {
-  final config = ref.watch(appConfigProvider);
-  return ApiClient(baseUrl: config.apiBaseUrl);
+  final apiBaseUrl = ref.watch(appConfigProvider.select((c) => c.apiBaseUrl));
+  final client = ApiClient(baseUrl: apiBaseUrl);
+  ref.onDispose(client.close);
+  return client;
 });

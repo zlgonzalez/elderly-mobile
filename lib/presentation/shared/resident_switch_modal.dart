@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/fixtures/resident_fixtures.dart';
 import '../../data/local/profile_storage_manager.dart';
@@ -102,21 +103,23 @@ class ResidentSwitchModal extends ConsumerWidget {
               ),
             );
           }),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: () {
-              ref.read(profileStorageManagerProvider).resetAllToDemo();
-              Navigator.of(context).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('All resident profiles and data reset to demo defaults.'),
-                  backgroundColor: AppColors.primary,
-                ),
-              );
-            },
-            icon: const Icon(Icons.restart_alt, size: 20),
-            label: const Text('Reset to Demo Defaults'),
-          ),
+          if (ref.watch(appConfigProvider).isDevToolsEnabled) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () {
+                ref.read(profileStorageManagerProvider).resetAllToDemo();
+                Navigator.of(context).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('All resident profiles and data reset to demo defaults.'),
+                    backgroundColor: AppColors.primary,
+                  ),
+                );
+              },
+              icon: const Icon(Icons.restart_alt, size: 20),
+              label: const Text('Reset to Demo Defaults'),
+            ),
+          ],
         ],
       ),
     );

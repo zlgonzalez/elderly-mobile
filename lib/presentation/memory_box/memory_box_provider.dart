@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/network/api_client.dart';
 import '../../data/repositories/memory_repository.dart';
 import '../../domain/entities/memory_item.dart';
 import '../family_portal/resident_provider.dart';
@@ -6,6 +7,7 @@ import '../family_portal/resident_provider.dart';
 class MemoryBoxState {
   final List<MemoryItem> memories;
   final bool isLoading;
+  final String? errorMessage;
   final String? selectedTag;
   final MemoryFormat? selectedFormat;
   final String searchQuery;
@@ -13,6 +15,7 @@ class MemoryBoxState {
   const MemoryBoxState({
     this.memories = const [],
     this.isLoading = false,
+    this.errorMessage,
     this.selectedTag,
     this.selectedFormat,
     this.searchQuery = '',
@@ -51,6 +54,8 @@ class MemoryBoxState {
   MemoryBoxState copyWith({
     List<MemoryItem>? memories,
     bool? isLoading,
+    String? errorMessage,
+    bool clearError = false,
     String? selectedTag,
     bool clearSelectedTag = false,
     MemoryFormat? selectedFormat,
@@ -60,6 +65,7 @@ class MemoryBoxState {
     return MemoryBoxState(
       memories: memories ?? this.memories,
       isLoading: isLoading ?? this.isLoading,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       selectedTag: clearSelectedTag ? null : (selectedTag ?? this.selectedTag),
       selectedFormat: clearSelectedFormat ? null : (selectedFormat ?? this.selectedFormat),
       searchQuery: searchQuery ?? this.searchQuery,
@@ -81,9 +87,18 @@ class MemoryBoxNotifier extends StateNotifier<MemoryBoxState> {
   }
 
   Future<void> loadMemories() async {
-    state = state.copyWith(isLoading: true);
-    final items = await _repository.getMemories(_residentId);
-    state = state.copyWith(memories: items, isLoading: false);
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final items = await _repository.getMemories(_residentId);
+      if (!mounted) return;
+      state = state.copyWith(memories: items, isLoading: false, clearError: true);
+    } catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e is ApiException ? e.message : e.toString(),
+      );
+    }
   }
 
   void setFormatFilter(MemoryFormat? format) {
@@ -108,16 +123,20 @@ class MemoryBoxNotifier extends StateNotifier<MemoryBoxState> {
 
   Future<void> addMemory(MemoryItem memory) async {
     final created = await _repository.createMemory(_residentId, memory);
+    if (!mounted) return;
     state = state.copyWith(
       memories: [created, ...state.memories],
+      clearError: true,
     );
   }
 
   Future<void> removeMemory(String memoryId) async {
     final success = await _repository.deleteMemory(_residentId, memoryId);
+    if (!mounted) return;
     if (success) {
       state = state.copyWith(
         memories: state.memories.where((m) => m.id != memoryId).toList(),
+        clearError: true,
       );
     }
   }

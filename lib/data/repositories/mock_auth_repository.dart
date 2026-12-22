@@ -2,6 +2,20 @@ import '../../domain/entities/user_profile.dart';
 import 'auth_repository.dart';
 
 class MockAuthRepository implements AuthRepository {
+  @override
+  Future<bool> refreshSession() async => false;
+
+  @override
+  Future<UserProfile?> restoreSession({Duration? inactivityTimeout}) async =>
+      null;
+
+  @override
+  Future<void> recordActivity(DateTime timestamp) async {}
+
+  @override
+  Future<void> clearLocalSession() async {
+    _currentUser = null;
+  }
   UserProfile? _currentUser;
   final Map<String, String> _pendingCodes = {};
   final Map<String, ({UserProfile profile, String password, String email})>

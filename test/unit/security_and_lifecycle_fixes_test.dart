@@ -154,11 +154,14 @@ void main() {
       // 2. completionNote must remain null rather than mirroring goal
       expect(tasks.first.completionNote, isNull);
 
-      // 3. Transient failure queues retry, subsequent success evicts it
-      await careRepo.updateTaskStatus(
-        residentId: 'res_margaret',
-        taskId: '11111111-1111-1111-1111-111111111111',
-        status: TaskStatus.completed,
+      // 3. Transient failure queues retry and fails closed (no mock fallback), subsequent success evicts it
+      await expectLater(
+        () => careRepo.updateTaskStatus(
+          residentId: 'res_margaret',
+          taskId: '11111111-1111-1111-1111-111111111111',
+          status: TaskStatus.completed,
+        ),
+        throwsA(isA<ApiException>()),
       );
       expect(careRepo.pendingRetryQueue, hasLength(1));
 

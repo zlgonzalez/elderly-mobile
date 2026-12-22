@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/entities/meal_log.dart';
 import '../../auth/auth_provider.dart';
@@ -52,7 +53,7 @@ class _MealTrackerWidgetState extends ConsumerState<MealTrackerWidget> {
     );
   }
 
-  void _submitMeal() {
+  Future<void> _submitMeal() async {
     if (_selectedDishes.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please select at least one food dish.')),
@@ -76,20 +77,29 @@ class _MealTrackerWidgetState extends ConsumerState<MealTrackerWidget> {
       recordedBy: user?.fullName ?? 'Nurse Jane',
     );
 
-    ref.read(mealTrackerProvider.notifier).logMeal(meal);
+    try {
+      await ref.read(mealTrackerProvider.notifier).logMeal(meal);
+      if (!mounted) return;
 
-    setState(() {
-      _selectedDishes.clear();
-      _observationsController.clear();
-      _actualIntakePercent = 100;
-    });
+      setState(() {
+        _selectedDishes.clear();
+        _observationsController.clear();
+        _actualIntakePercent = 100;
+      });
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${meal.mealType.displayName} logged (${meal.consumedCalories} kcal consumed)'),
-        backgroundColor: AppColors.primary,
-      ),
-    );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${meal.mealType.displayName} logged (${meal.consumedCalories} kcal consumed)'),
+          backgroundColor: AppColors.primary,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e is ApiException ? e.message : 'Unable to log meal. Please try again.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: AppColors.allergyRed),
+      );
+    }
   }
 
   @override

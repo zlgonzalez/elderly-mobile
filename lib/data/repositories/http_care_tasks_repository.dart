@@ -6,7 +6,7 @@ import '../../domain/entities/regimen_plan.dart';
 import '../../domain/entities/resident.dart';
 import '../fixtures/resident_fixtures.dart';
 import 'care_tasks_repository.dart';
-import 'mock_care_tasks_repository.dart';
+import 'mock_care_tasks_repository.dart' show RegimenGateException;
 
 class QueuedStatusRetry {
   final String residentId;
@@ -26,7 +26,6 @@ class QueuedStatusRetry {
 
 class HttpCareTasksRepository implements CareTasksRepository {
   final ApiClient _apiClient;
-  final MockCareTasksRepository _fallback = MockCareTasksRepository();
   final List<QueuedStatusRetry> _retryQueue = [];
   final Map<String, Future<CareTask>> _inFlightStatusUpdates = {};
   Future<void>? _flushInFlight;
@@ -37,21 +36,13 @@ class HttpCareTasksRepository implements CareTasksRepository {
   List<QueuedStatusRetry> get pendingRetryQueue =>
       List.unmodifiable(_retryQueue);
 
-  bool _isAuthError(Object error) =>
-      error is ApiException &&
-      (error.statusCode == 401 || error.statusCode == 403);
-
   void resetLocalCache({String? residentId}) {
     if (residentId != null) {
       final fixtureId = ResidentFixtures.toFixtureId(residentId);
       _retryQueue.removeWhere((q) => q.residentId == fixtureId);
-      _fallback.resetToDemo(fixtureId);
       return;
     }
     _retryQueue.clear();
-    _fallback.resetToDemo('res_margaret');
-    _fallback.resetToDemo('res_robert');
-    _fallback.resetToDemo('res_dorothy');
   }
 
   bool _isPermanentClientError(Object error) {
@@ -130,86 +121,66 @@ class HttpCareTasksRepository implements CareTasksRepository {
         queryParameters: {'patient_id': patientUuid},
       );
 
-      if (agendaRes is List && agendaRes.isNotEmpty) {
-        final tasks = agendaRes
+      if (agendaRes is List) {
+        return agendaRes
             .map((json) =>
                 _mapActivityItemToTask(json as Map<String, dynamic>, fixtureId))
             .toList();
-        _fallback.setTasks(fixtureId, tasks);
-        return tasks;
       }
-    } catch (e) {
-      if (_isAuthError(e)) rethrow;
+    } on ApiException catch (e) {
+      if (e.statusCode != 404) rethrow;
       if (kDebugMode) {
         debugPrint(
-            '[HttpCareTasksRepository] /activities/agenda/today failed ($e), trying family feed');
+            '[HttpCareTasksRepository] /activities/agenda/today returned 404, trying family feed');
       }
     }
 
-    try {
-      final feedRes = await _apiClient.get(
-        '/family/feed',
-        queryParameters: {'patient_id': patientUuid},
-      );
+    final feedRes = await _apiClient.get(
+      '/family/feed',
+      queryParameters: {'patient_id': patientUuid},
+    );
 
-      if (feedRes is List && feedRes.isNotEmpty) {
-        final tasks = feedRes
-            .map((json) =>
-                _mapActivityItemToTask(json as Map<String, dynamic>, fixtureId))
-            .toList();
-        _fallback.setTasks(fixtureId, tasks);
-        return tasks;
-      }
-    } catch (e) {
-      if (_isAuthError(e)) rethrow;
-      if (kDebugMode) {
-        debugPrint(
-            '[HttpCareTasksRepository] /family/feed failed ($e), using local fallback');
-      }
+    if (feedRes is List) {
+      return feedRes
+          .map((json) =>
+              _mapActivityItemToTask(json as Map<String, dynamic>, fixtureId))
+          .toList();
     }
-
-    return _fallback.getTasks(fixtureId);
+    return const [];
   }
 
   @override
   Future<CareTask> createTask(String residentId, CareTask task) async {
     final fixtureId = ResidentFixtures.toFixtureId(residentId);
     final patientUuid = ResidentFixtures.toBackendUuid(residentId);
-    try {
-      final area = task.category == TaskCategory.physical
-          ? 'Physical'
-          : task.category == TaskCategory.social
-              ? 'Social'
-              : task.category == TaskCategory.purposeful
-                  ? 'Functional'
-                  : 'Cognitive';
-      final res = await _apiClient.post(
-        '/activities/items',
-        body: {
-          'patient_id': patientUuid,
-          'title': task.title,
-          'description': task.description,
-          'montessori_area': area,
-          'goal': task.completionNote ?? task.description,
-        },
+    final area = task.category == TaskCategory.physical
+        ? 'Physical'
+        : task.category == TaskCategory.social
+            ? 'Social'
+            : task.category == TaskCategory.purposeful
+                ? 'Functional'
+                : 'Cognitive';
+    final res = await _apiClient.post(
+      '/activities/items',
+      body: {
+        'patient_id': patientUuid,
+        'title': task.title,
+        'description': task.description,
+        'montessori_area': area,
+        'goal': task.completionNote ?? task.description,
+      },
+    );
+    if (res is Map<String, dynamic>) {
+      return _mapActivityItemToTask(res, fixtureId).copyWith(
+        time: task.time,
+        category: task.category,
+        generationSource: 'manual',
       );
-      if (res is Map<String, dynamic>) {
-        final created = _mapActivityItemToTask(res, fixtureId).copyWith(
-          time: task.time,
-          category: task.category,
-          generationSource: 'manual',
-        );
-        await _fallback.createTask(fixtureId, created);
-        return created;
-      }
-    } catch (e) {
-      if (_isAuthError(e)) rethrow;
-      if (kDebugMode) {
-        debugPrint(
-            '[HttpCareTasksRepository] createTask failed ($e), using local fallback');
-      }
     }
-    return _fallback.createTask(fixtureId, task);
+    throw const ApiException(
+      statusCode: 500,
+      message: 'Unexpected response while creating care task.',
+    );
   }
 
   @override
@@ -247,21 +218,12 @@ class HttpCareTasksRepository implements CareTasksRepository {
             (q) => q.residentId == fixtureId && q.taskId == taskId,
           );
           if (res is Map<String, dynamic>) {
-            final mapped = _mapActivityItemToTask(res, fixtureId).copyWith(
+            return _mapActivityItemToTask(res, fixtureId).copyWith(
               status: status,
               completedBy: completedBy,
               completionNote: note,
               skipReason: skipReason,
             );
-            await _fallback.updateTaskStatus(
-              residentId: fixtureId,
-              taskId: taskId,
-              status: status,
-              completedBy: completedBy,
-              note: note,
-              skipReason: skipReason,
-            );
-            return mapped;
           }
         } on ApiException catch (e) {
           if (_isPermanentClientError(e)) {
@@ -272,22 +234,13 @@ class HttpCareTasksRepository implements CareTasksRepository {
             debugPrint(
                 '[HttpCareTasksRepository] updateStatus queued for retry: $e');
           }
-        } catch (e) {
-          _enqueueRetry(req);
-          if (kDebugMode) {
-            debugPrint(
-                '[HttpCareTasksRepository] updateStatus queued for retry: $e');
-          }
+          rethrow;
         }
       }
 
-      return _fallback.updateTaskStatus(
-        residentId: fixtureId,
-        taskId: taskId,
-        status: status,
-        completedBy: completedBy,
-        note: note,
-        skipReason: skipReason,
+      throw const ApiException(
+        statusCode: 400,
+        message: 'Unable to update task status on server.',
       );
     }
 
@@ -383,14 +336,6 @@ class HttpCareTasksRepository implements CareTasksRepository {
     DateTime? weekStartDate,
   }) async {
     final fixtureId = ResidentFixtures.toFixtureId(residentId);
-    if (!planId.contains('-')) {
-      return _fallback.refineRegimen(
-        residentId: fixtureId,
-        planId: planId,
-        instruction: instruction,
-        weekStartDate: weekStartDate,
-      );
-    }
     try {
       final res = await _apiClient.post(
         '/activities/plan/$planId/refine',
@@ -427,14 +372,6 @@ class HttpCareTasksRepository implements CareTasksRepository {
     bool acknowledgeLowScore = false,
   }) async {
     final fixtureId = ResidentFixtures.toFixtureId(residentId);
-    if (!planId.contains('-')) {
-      return _fallback.applyRegimen(
-        residentId: fixtureId,
-        planId: planId,
-        weekStartDate: weekStartDate,
-        acknowledgeLowScore: acknowledgeLowScore,
-      );
-    }
     try {
       final res = await _apiClient.post(
         '/activities/plan/$planId/apply',
@@ -528,14 +465,6 @@ class HttpCareTasksRepository implements CareTasksRepository {
     DateTime? weekStartDate,
   }) async {
     final fixtureId = ResidentFixtures.toFixtureId(residentId);
-    if (!planId.contains('-')) {
-      return _fallback.enqueueRefinement(
-        residentId: fixtureId,
-        planId: planId,
-        instruction: instruction,
-        weekStartDate: weekStartDate,
-      );
-    }
     try {
       final res = await _apiClient.post(
         '/activities/plan/$planId/refine/jobs',

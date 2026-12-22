@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/network/api_client.dart';
 import '../../data/repositories/mood_repository.dart';
 import '../../domain/entities/mood_entry.dart';
 import '../family_portal/resident_provider.dart';
@@ -6,10 +7,12 @@ import '../family_portal/resident_provider.dart';
 class MoodJournalState {
   final List<MoodEntry> moods;
   final bool isLoading;
+  final String? errorMessage;
 
   const MoodJournalState({
     this.moods = const [],
     this.isLoading = false,
+    this.errorMessage,
   });
 
   MoodEntry? get latest => moods.isNotEmpty ? moods.first : null;
@@ -17,10 +20,13 @@ class MoodJournalState {
   MoodJournalState copyWith({
     List<MoodEntry>? moods,
     bool? isLoading,
+    String? errorMessage,
+    bool clearError = false,
   }) {
     return MoodJournalState(
       moods: moods ?? this.moods,
       isLoading: isLoading ?? this.isLoading,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
 }
@@ -39,14 +45,24 @@ class MoodJournalNotifier extends StateNotifier<MoodJournalState> {
   }
 
   Future<void> loadMoods() async {
-    state = state.copyWith(isLoading: true);
-    final items = await _repository.getMoods(_residentId);
-    state = state.copyWith(moods: items, isLoading: false);
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final items = await _repository.getMoods(_residentId);
+      if (!mounted) return;
+      state = state.copyWith(moods: items, isLoading: false, clearError: true);
+    } catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e is ApiException ? e.message : e.toString(),
+      );
+    }
   }
 
   Future<void> logMood(MoodEntry mood) async {
     final created = await _repository.logMood(_residentId, mood);
-    state = state.copyWith(moods: [created, ...state.moods]);
+    if (!mounted) return;
+    state = state.copyWith(moods: [created, ...state.moods], clearError: true);
   }
 }
 

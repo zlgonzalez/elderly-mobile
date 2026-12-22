@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/app_config.dart';
@@ -21,6 +22,15 @@ class ServerSettingsModal extends ConsumerStatefulWidget {
     Future<ConnectionTestResult> Function(String candidateUrl)?
         onTestConnection,
   }) {
+    if (!kDebugMode) {
+      return Future.value();
+    }
+    try {
+      final container = ProviderScope.containerOf(context, listen: false);
+      if (!container.read(appConfigProvider).isDevToolsEnabled) {
+        return Future.value();
+      }
+    } catch (_) {}
     return showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -98,7 +108,11 @@ class _ServerSettingsModalState extends ConsumerState<ServerSettingsModal> {
 
   Future<void> _handleSave() async {
     final input = _urlController.text.trim();
-    final error = AppConfig.validateBaseUrl(input);
+    final config = ref.read(appConfigProvider);
+    final error = AppConfig.validateBaseUrl(
+      input,
+      requireHttps: config.environment.requiresHttps,
+    );
     if (error != null) {
       setState(() {
         _validationError = error;
@@ -107,12 +121,19 @@ class _ServerSettingsModalState extends ConsumerState<ServerSettingsModal> {
     }
 
     final normalized = AppConfig.normalizeBaseUrl(input);
-    await ref.read(appConfigProvider.notifier).setCustomBaseUrl(normalized);
-    ref.invalidate(demoAccountsProvider);
-    final currentUser = ref.read(authProvider).user;
-    if (currentUser != null) {
-      await ref.read(authProvider.notifier).selectDemoProfile(currentUser.username);
+    try {
+      await ref.read(appConfigProvider.notifier).setCustomBaseUrl(normalized);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _validationError = e.toString();
+      });
+      return;
     }
+    // FR-006: Clear all auth tokens immediately when base URL changes in debug builds.
+    ApiClient.clearSharedSession();
+    await ref.read(authProvider.notifier).clearLocalSession();
+    ref.invalidate(demoAccountsProvider);
     await ref.read(residentProvider.notifier).refreshCurrentResident();
 
     if (!mounted) return;
@@ -126,14 +147,12 @@ class _ServerSettingsModalState extends ConsumerState<ServerSettingsModal> {
   }
 
   Future<void> _handleReset() async {
+    ApiClient.clearSharedSession();
+    await ref.read(authProvider.notifier).clearLocalSession();
     await ref.read(appConfigProvider.notifier).resetBaseUrl();
     final updatedConfig = ref.read(appConfigProvider);
     _urlController.text = updatedConfig.apiBaseUrl;
     ref.invalidate(demoAccountsProvider);
-    final currentUser = ref.read(authProvider).user;
-    if (currentUser != null) {
-      await ref.read(authProvider.notifier).selectDemoProfile(currentUser.username);
-    }
     await ref.read(residentProvider.notifier).refreshCurrentResident();
 
     if (!mounted) return;

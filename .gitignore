@@ -50,3 +50,4 @@ app.*.map.json
 .agent/*
 .agents/*
 .specify/extensions/.cache/
+.review-reports/

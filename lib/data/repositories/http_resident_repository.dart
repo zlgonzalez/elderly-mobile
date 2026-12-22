@@ -1,88 +1,57 @@
-import 'package:flutter/foundation.dart';
 import '../../core/network/api_client.dart';
 import '../../domain/entities/resident.dart';
 import '../fixtures/resident_fixtures.dart';
-import 'mock_resident_repository.dart';
 import 'resident_repository.dart';
 
 class HttpResidentRepository implements ResidentRepository {
   final ApiClient _apiClient;
-  final MockResidentRepository _fallback = MockResidentRepository();
 
   HttpResidentRepository({required ApiClient apiClient}) : _apiClient = apiClient;
-
-  bool _isAuthError(Object error) =>
-      error is ApiException &&
-      (error.statusCode == 401 || error.statusCode == 403);
 
   @override
   Future<Resident?> getResident(String id) async {
     final backendUuid = ResidentFixtures.toBackendUuid(id);
-    try {
-      final res = await _apiClient.get('/patients/$backendUuid');
-      if (res is Map<String, dynamic>) {
-        return _mapPatientToResident(res, fallbackId: id);
-      }
-    } catch (e) {
-      if (_isAuthError(e)) rethrow;
-      if (kDebugMode) {
-        debugPrint('[HttpResidentRepository] getResident($id) network error: $e, using fallback');
-      }
+    final res = await _apiClient.get('/patients/$backendUuid');
+    if (res is Map<String, dynamic>) {
+      return _mapPatientToResident(res, fallbackId: id);
     }
-    return _fallback.getResident(id);
+    return null;
   }
 
   @override
   Future<List<Resident>> listResidents() async {
-    try {
-      final res = await _apiClient.get('/patients');
-      if (res is List && res.isNotEmpty) {
-        return res.map((item) {
-          final map = item as Map<String, dynamic>;
-          final id = map['id']?.toString() ?? '';
-          return _mapPatientToResident(map, fallbackId: id);
-        }).toList();
-      }
-    } catch (e) {
-      if (_isAuthError(e)) rethrow;
-      if (kDebugMode) {
-        debugPrint('[HttpResidentRepository] listResidents() network error: $e, using fallback');
-      }
+    final res = await _apiClient.get('/patients');
+    if (res is List) {
+      return res.map((item) {
+        final map = item as Map<String, dynamic>;
+        final id = map['id']?.toString() ?? '';
+        return _mapPatientToResident(map, fallbackId: id);
+      }).toList();
     }
-    return _fallback.listResidents();
+    return const [];
   }
 
   @override
   Future<void> updateResident(Resident resident) async {
     final backendUuid = ResidentFixtures.toBackendUuid(resident.id);
-    try {
-      await _apiClient.patch('/patients/$backendUuid', body: {
-        'avatar_url': resident.avatarUrl,
-        'biography': resident.biography,
-        'quote': resident.quote,
-        'education': resident.education,
-        'interests': resident.interests,
-        'milestones': resident.milestones.map((m) => m.toJson()).toList(),
-        'conditions': resident.conditions,
-        'allergies': resident.allergies,
-        'contacts': resident.contacts.map((c) => c.toJson()).toList(),
-        if (resident.cognitiveCapability != null)
-          'cognitive_capability': resident.cognitiveCapability,
-        if (resident.physicalCapability != null)
-          'physical_capability': resident.physicalCapability,
-        if (resident.cognitiveStage != null)
-          'cognitive_stage': resident.cognitiveStage,
-        'motor_limitations': resident.motorLimitations,
-      });
-    } on ApiException {
-      rethrow;
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('[HttpResidentRepository] updateResident network error: $e');
-      }
-      rethrow;
-    }
-    await _fallback.updateResident(resident);
+    await _apiClient.patch('/patients/$backendUuid', body: {
+      'avatar_url': resident.avatarUrl,
+      'biography': resident.biography,
+      'quote': resident.quote,
+      'education': resident.education,
+      'interests': resident.interests,
+      'milestones': resident.milestones.map((m) => m.toJson()).toList(),
+      'conditions': resident.conditions,
+      'allergies': resident.allergies,
+      'contacts': resident.contacts.map((c) => c.toJson()).toList(),
+      if (resident.cognitiveCapability != null)
+        'cognitive_capability': resident.cognitiveCapability,
+      if (resident.physicalCapability != null)
+        'physical_capability': resident.physicalCapability,
+      if (resident.cognitiveStage != null)
+        'cognitive_stage': resident.cognitiveStage,
+      'motor_limitations': resident.motorLimitations,
+    });
   }
 
   Resident _mapPatientToResident(Map<String, dynamic> data, {required String fallbackId}) {

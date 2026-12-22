@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../family_portal/resident_provider.dart';
 import '../shared/server_settings_modal.dart';
@@ -35,7 +36,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     if (success) {
       final user = ref.read(authProvider).user;
-      if (user != null) {
+      if (user != null && user.linkedResidentId.isNotEmpty) {
         await ref
             .read(residentProvider.notifier)
             .selectById(user.linkedResidentId);
@@ -49,22 +50,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
+    final devToolsEnabled = ref.watch(appConfigProvider).isDevToolsEnabled;
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text('Sign In'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
-        ),
+        automaticallyImplyLeading: false,
+        leading: devToolsEnabled && context.canPop()
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => context.pop(),
+              )
+            : null,
         actions: [
-          IconButton(
-            key: const Key('login_settings_button'),
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Server Settings',
-            onPressed: () => ServerSettingsModal.show(context),
-          ),
+          if (devToolsEnabled)
+            IconButton(
+              key: const Key('login_settings_button'),
+              icon: const Icon(Icons.settings_outlined),
+              tooltip: 'Server Settings',
+              onPressed: () => ServerSettingsModal.show(context),
+            ),
         ],
       ),
       body: SafeArea(
@@ -94,6 +100,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ),
                     ),
                     const SizedBox(height: 24),
+                    if (authState.infoMessage != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceVariant,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                              color: AppColors.primary.withAlpha(60)),
+                        ),
+                        child: Text(
+                          authState.infoMessage!,
+                          style: const TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
                     if (authState.errorMessage != null) ...[
                       Container(
                         padding: const EdgeInsets.all(12),
@@ -176,11 +201,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           : () => context.push('/signup'),
                       child: const Text('Sign Up as Caregiver'),
                     ),
-                    const SizedBox(height: 16),
-                    TextButton(
-                      onPressed: () => context.pop(),
-                      child: const Text('← Back to Demo Profile Selector'),
-                    ),
+                    if (devToolsEnabled) ...[
+                      const SizedBox(height: 16),
+                      TextButton(
+                        key: const Key('login_demo_selector_button'),
+                        onPressed: () => context.go('/demo-login'),
+                        child: const Text('← Open Demo Profile Selector'),
+                      ),
+                    ],
                   ],
                 ),
               ),

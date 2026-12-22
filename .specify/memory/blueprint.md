@@ -271,6 +271,21 @@ For every requirement, threshold, and entity shape, see `specs/000-product-basel
 Do not restate those details here — this section indexes the spec.
 ---
 
+## Production Security Hardening & Store Release Readiness
+<!-- blueprint:section state=distilled owner=specs/000-product-baseline -->
+> **Distilled — owned by `specs/000-product-baseline`.** (implemented at `lib/core/security/`, `lib/core/network/api_client.dart`, `lib/core/config/app_config.dart`, `lib/core/router/app_router.dart`, `lib/core/telemetry/`, `lib/data/repositories/`, `android/`, `ios/`, `Makefile`, and `.github/workflows/release.yml`) The full detail lives in the canonical baseline spec, which is the source of truth. This section is a summary + index.
+
+Hardens the mobile client for HIPAA-aligned production security and App Store / Google Play release readiness. At a glance:
+
+- **Fail-closed live mode & HTTPS** — Eliminates all `Mock*Repository` catch-fallbacks across all 9 HTTP repositories, enforces `https://` globally in release (debug-only loopback `network_security_config.xml` on Android, strict ATS on iOS), locks `DemoLoginScreen` and `ServerSettingsModal` behind `kDebugMode && allowDevTools`, and clears auth tokens on base URL changes.
+- **Secure session lifecycle** — Persists tokens via `SecureTokenStorage` (`flutter_secure_storage`, Keychain `unlocked_this_device` / Android Keystore) with serialized writes, coalesces concurrent `401` refreshes with epoch guards and reactive `GoRouter` auto-logout, revokes sessions on `POST /auth/logout`, and enforces a 15-minute caregiver inactivity timeout (60s foreground warning + cold-start expiry).
+- **PHI platform & telemetry hardening** — Disables Android cloud and Android 12+ device-to-device backups (`dataExtractionRules`), enforces Android `FLAG_SECURE` and iOS opaque privacy curtain + screen-capture observation, chains `PlatformDispatcher.instance.onError`, caps `_stagedEvents` at 500, scrubs PII values, and requires build-time release telemetry config + HMAC salt.
+- **Store flavors & CI/CD** — Migrates to `com.kubocare.app` (`Kubo Care`) with `dev`/`uat`/`prod` Android and iOS flavors, fail-closed CI release signing, `--obfuscate --split-debug-info`, and `.github/workflows/release.yml`.
+
+For every requirement, threshold, and entity shape, see `specs/000-product-baseline/spec.md` (Domain 9).
+Do not restate those details here — this section indexes the spec.
+---
+
 ## Architecture — subsystem relations
 <!-- blueprint:section state=context -->
 
