@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/network/api_client.dart';
 import '../../data/repositories/health_vitals_repository.dart';
 import '../../domain/entities/vital_sign.dart';
 import '../family_portal/resident_provider.dart';
@@ -6,10 +7,12 @@ import '../family_portal/resident_provider.dart';
 class HealthVitalsState {
   final List<VitalSign> vitals;
   final bool isLoading;
+  final String? errorMessage;
 
   const HealthVitalsState({
     this.vitals = const [],
     this.isLoading = false,
+    this.errorMessage,
   });
 
   VitalSign? get latest => vitals.isNotEmpty ? vitals.first : null;
@@ -18,10 +21,13 @@ class HealthVitalsState {
   HealthVitalsState copyWith({
     List<VitalSign>? vitals,
     bool? isLoading,
+    String? errorMessage,
+    bool clearError = false,
   }) {
     return HealthVitalsState(
       vitals: vitals ?? this.vitals,
       isLoading: isLoading ?? this.isLoading,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
 }
@@ -40,14 +46,24 @@ class HealthVitalsNotifier extends StateNotifier<HealthVitalsState> {
   }
 
   Future<void> loadVitals() async {
-    state = state.copyWith(isLoading: true);
-    final items = await _repository.getVitals(_residentId);
-    state = state.copyWith(vitals: items, isLoading: false);
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final items = await _repository.getVitals(_residentId);
+      if (!mounted) return;
+      state = state.copyWith(vitals: items, isLoading: false, clearError: true);
+    } catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e is ApiException ? e.message : e.toString(),
+      );
+    }
   }
 
   Future<void> recordVitals(VitalSign entry) async {
     final created = await _repository.recordVitals(_residentId, entry);
-    state = state.copyWith(vitals: [created, ...state.vitals]);
+    if (!mounted) return;
+    state = state.copyWith(vitals: [created, ...state.vitals], clearError: true);
   }
 }
 

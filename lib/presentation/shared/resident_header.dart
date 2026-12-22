@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../auth/auth_provider.dart';
 import '../family_portal/resident_provider.dart';
@@ -48,10 +50,14 @@ class ResidentHeader extends ConsumerWidget {
     ];
     if (index >= 0 && index < routes.length) {
       try {
-        debugPrint('Navigating to tab $index: ${routes[index]}');
+        if (kDebugMode) {
+          debugPrint('Navigating to tab $index: ${routes[index]}');
+        }
         context.go(routes[index]);
       } catch (e, stack) {
-        debugPrint('Navigation error: $e\n$stack');
+        if (kDebugMode) {
+          debugPrint('Navigation error: $e\n$stack');
+        }
       }
     }
   }
@@ -59,6 +65,7 @@ class ResidentHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final resident = ref.watch(residentProvider);
+    final devToolsEnabled = ref.watch(appConfigProvider).isDevToolsEnabled;
     final contact =
         resident.contacts.isNotEmpty ? resident.contacts.first : null;
 
@@ -113,29 +120,31 @@ class ResidentHeader extends ConsumerWidget {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      key: const Key('header_settings_button'),
-                      onPressed: () => ServerSettingsModal.show(context),
-                      icon: const Icon(Icons.settings_outlined,
-                          size: 20, color: AppColors.primary),
-                      tooltip: 'Server Settings',
-                      style: IconButton.styleFrom(
-                        backgroundColor: AppColors.surfaceVariant,
-                        minimumSize: const Size(36, 36),
-                        padding: const EdgeInsets.all(6),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                    if (devToolsEnabled) ...[
+                      IconButton(
+                        key: const Key('header_settings_button'),
+                        onPressed: () => ServerSettingsModal.show(context),
+                        icon: const Icon(Icons.settings_outlined,
+                            size: 20, color: AppColors.primary),
+                        tooltip: 'Server Settings',
+                        style: IconButton.styleFrom(
+                          backgroundColor: AppColors.surfaceVariant,
+                          minimumSize: const Size(36, 36),
+                          padding: const EdgeInsets.all(6),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
+                      const SizedBox(width: 6),
+                    ],
                     IconButton(
                       key: const Key('header_logout_button'),
                       onPressed: () async {
                         await ref.read(authProvider.notifier).logout();
                         if (context.mounted) {
-                          context.go('/login');
+                          context.go('/');
                         }
                       },
                       icon: const Icon(Icons.logout,

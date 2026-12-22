@@ -47,6 +47,19 @@ abstract class AuthRepository {
   // [MICROSERVICE_INTEGRATION_POINT]: AuthService - GET /api/v1/auth/demo-accounts
   Future<List<DemoAccount>> getDemoAccounts();
 
+  // [MICROSERVICE_INTEGRATION_POINT]: AuthService - POST /api/v1/auth/refresh
+  Future<bool> refreshSession() async => false;
+
+  // Restores a previously persisted session from secure storage, enforcing inactivity timeout if provided.
+  Future<UserProfile?> restoreSession({Duration? inactivityTimeout}) async =>
+      null;
+
+  // Persists the latest caregiver activity timestamp for cold-start inactivity enforcement.
+  Future<void> recordActivity(DateTime timestamp) async {}
+
+  // Clears local tokens/session without making a network revocation call (e.g., base URL change).
+  Future<void> clearLocalSession() async {}
+
   // [MICROSERVICE_INTEGRATION_POINT]: AuthService - POST /api/v1/auth/logout
   Future<void> logout();
 

@@ -32,7 +32,6 @@ void main() {
         authServiceUrl: 'http://localhost:8080/api/v1',
         careServiceUrl: 'http://localhost:8080/api/v1',
         aiServiceUrl: 'http://localhost:8080/api/v1',
-        geminiApiKey: '',
         useMockData: true,
         environment: AppEnvironment.local,
       );
@@ -108,7 +107,7 @@ void main() {
     });
 
     test(
-        'setCustomBaseUrl persists, synchronizes all service URLs, preserves auth token, and propagates to all 9 microservice repositories',
+        'setCustomBaseUrl persists, synchronizes all service URLs, clears auth token, and propagates to all 9 microservice repositories',
         () async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
@@ -150,10 +149,10 @@ void main() {
       expect(restartedContainer.read(appConfigProvider).apiBaseUrl,
           equals(expectedUrl));
 
-      // Verify ApiClient updated baseUrl, media resolution, and preserved auth token
+      // Verify ApiClient updated baseUrl, media resolution, and cleared auth token (FR-006)
       final updatedClient = container.read(apiClientProvider);
       expect(updatedClient.baseUrl, equals(expectedUrl));
-      expect(updatedClient.authToken, equals('jwt-test-token'));
+      expect(updatedClient.authToken, isNull);
       expect(
         updatedClient.resolveMediaUrl('/uploads/avatar.png'),
         equals('http://192.168.1.77:8080/uploads/avatar.png'),

@@ -211,18 +211,24 @@ void main() {
         ),
       );
 
-      // Two offline/503 updates for same task deduplicate to latest status.
-      await repo.updateTaskStatus(
-        residentId: 'res_margaret',
-        taskId: '00000000-0000-0000-0000-000000000099',
-        status: TaskStatus.skipped,
-        skipReason: 'First reason',
+      // Two offline/503 updates for same task fail closed (no mock fallback) and deduplicate to latest status.
+      await expectLater(
+        () => repo.updateTaskStatus(
+          residentId: 'res_margaret',
+          taskId: '00000000-0000-0000-0000-000000000099',
+          status: TaskStatus.skipped,
+          skipReason: 'First reason',
+        ),
+        throwsA(isA<ApiException>()),
       );
-      await repo.updateTaskStatus(
-        residentId: 'res_margaret',
-        taskId: '00000000-0000-0000-0000-000000000099',
-        status: TaskStatus.completed,
-        note: 'Completed later',
+      await expectLater(
+        () => repo.updateTaskStatus(
+          residentId: 'res_margaret',
+          taskId: '00000000-0000-0000-0000-000000000099',
+          status: TaskStatus.completed,
+          note: 'Completed later',
+        ),
+        throwsA(isA<ApiException>()),
       );
       expect(repo.pendingRetryQueue.length, 1);
       expect(repo.pendingRetryQueue.single.status, TaskStatus.completed);

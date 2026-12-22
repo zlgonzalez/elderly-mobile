@@ -66,7 +66,7 @@ class _AddMemorySheetState extends ConsumerState<AddMemorySheet> {
     super.dispose();
   }
 
-  void _saveMemory() {
+  Future<void> _saveMemory() async {
     if (!_formKey.currentState!.validate()) {
       return;
     }
@@ -102,15 +102,24 @@ class _AddMemorySheetState extends ConsumerState<AddMemorySheet> {
       tags: tags,
     );
 
-    ref.read(memoryBoxProvider.notifier).addMemory(memory);
-    Navigator.of(context).pop();
+    try {
+      await ref.read(memoryBoxProvider.notifier).addMemory(memory);
+      if (!mounted) return;
+      Navigator.of(context).pop();
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Memory "${memory.title}" added to Memory Box'),
-        backgroundColor: AppColors.primary,
-      ),
-    );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Memory "${memory.title}" added to Memory Box'),
+          backgroundColor: AppColors.primary,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e is ApiException ? e.message : 'Unable to add memory. Please try again.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: AppColors.allergyRed),
+      );
+    }
   }
 
   @override

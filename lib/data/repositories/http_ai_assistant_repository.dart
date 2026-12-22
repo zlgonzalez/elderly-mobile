@@ -1,15 +1,13 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import '../../core/network/api_client.dart';
 import '../fixtures/resident_fixtures.dart';
 import 'ai_assistant_repository.dart';
-import 'mock_ai_assistant_repository.dart';
 
 class HttpAiAssistantRepository implements AiAssistantRepository {
   final ApiClient _apiClient;
-  final MockAiAssistantRepository _fallback = MockAiAssistantRepository();
 
-  HttpAiAssistantRepository({required ApiClient apiClient}) : _apiClient = apiClient;
+  HttpAiAssistantRepository({required ApiClient apiClient})
+      : _apiClient = apiClient;
 
   @override
   Stream<String> streamResponse(
@@ -36,28 +34,23 @@ class HttpAiAssistantRepository implements AiAssistantRepository {
     String? residentContext,
     String? screenContext,
   }) async {
-    final residentId = residentContext ?? 'res_margaret';
-    final patientUuid = ResidentFixtures.toBackendUuid(residentId);
+    final patientUuid = residentContext != null && residentContext.isNotEmpty
+        ? ResidentFixtures.toBackendUuid(residentContext)
+        : '';
 
-    try {
-      final res = await _apiClient.post('/ai/chat', body: {
-        'patient_id': patientUuid,
-        'message': prompt,
-      });
+    final res = await _apiClient.post('/ai/chat', body: {
+      if (patientUuid.isNotEmpty) 'patient_id': patientUuid,
+      if (screenContext != null && screenContext.isNotEmpty)
+        'screen_context': screenContext,
+      'message': prompt,
+    });
 
-      if (res is Map<String, dynamic> && res['reply'] != null) {
-        return res['reply'].toString();
-      }
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('[HttpAiAssistantRepository] getResponse network error: $e, using fallback');
-      }
+    if (res is Map<String, dynamic> && res['reply'] != null) {
+      return res['reply'].toString();
     }
-
-    return _fallback.getResponse(
-      prompt,
-      residentContext: residentContext,
-      screenContext: screenContext,
+    throw const ApiException(
+      statusCode: 500,
+      message: 'Unexpected response from AI assistant.',
     );
   }
 }

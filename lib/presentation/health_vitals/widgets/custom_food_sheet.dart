@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/entities/meal_log.dart';
 import '../meal_tracker_provider.dart';
@@ -35,7 +36,7 @@ class _CustomFoodSheetState extends ConsumerState<CustomFoodSheet> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
     final food = FoodItem(
@@ -49,16 +50,25 @@ class _CustomFoodSheetState extends ConsumerState<CustomFoodSheet> {
       fat: int.tryParse(_fatController.text.trim()) ?? 0,
     );
 
-    ref.read(mealTrackerProvider.notifier).addCustomFood(food);
-    widget.onAddCustomFood(food);
-    Navigator.of(context).pop();
+    try {
+      await ref.read(mealTrackerProvider.notifier).addCustomFood(food);
+      if (!mounted) return;
+      widget.onAddCustomFood(food);
+      Navigator.of(context).pop();
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Custom food "${food.name}" added to library'),
-        backgroundColor: AppColors.primary,
-      ),
-    );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Custom food "${food.name}" added to library'),
+          backgroundColor: AppColors.primary,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e is ApiException ? e.message : 'Unable to add custom food. Please try again.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: AppColors.allergyRed),
+      );
+    }
   }
 
   @override

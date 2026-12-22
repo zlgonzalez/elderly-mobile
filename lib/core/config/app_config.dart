@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
-/// Persistent local storage for runtime server connection settings.
+/// Persistent local storage for runtime server connection settings (debug builds only).
 /// Uses Hive box `app_settings` on device and falls back to in-memory storage in test environments.
 class AppConfigStorage {
   static const String _boxName = 'app_settings';
@@ -103,10 +103,14 @@ enum AppEnvironment {
         return 'Production';
     }
   }
+
+  /// Whether this environment requires encrypted `https://` transport.
+  bool get requiresHttps => this != AppEnvironment.local || kReleaseMode;
 }
 
 /// Centralized application configuration.
-/// Values can be configured at compile time via `--dart-define` or dynamically switched at runtime.
+/// Values are configured at compile time via `--dart-define`; runtime overrides
+/// are strictly restricted to debug builds when `isDevToolsEnabled` is true.
 class AppConfig {
   final AppEnvironment environment;
   final String apiBaseUrl;
@@ -114,8 +118,12 @@ class AppConfig {
   final String authServiceUrl;
   final String careServiceUrl;
   final String aiServiceUrl;
-  final String geminiApiKey;
   final bool useMockData;
+  final bool allowDevTools;
+  final String telemetryIngestionUrl;
+  final String telemetryAppKey;
+  final String telemetryPrivacySalt;
+  final int inactivityTimeoutMinutes;
 
   const AppConfig({
     required this.environment,
@@ -124,13 +132,23 @@ class AppConfig {
     required this.authServiceUrl,
     required this.careServiceUrl,
     required this.aiServiceUrl,
-    required this.geminiApiKey,
     required this.useMockData,
+    this.allowDevTools = false,
+    this.telemetryIngestionUrl = '',
+    this.telemetryAppKey = '',
+    this.telemetryPrivacySalt = '',
+    this.inactivityTimeoutMinutes = 15,
   });
+
+  /// Developer surfaces (`DemoLoginScreen`, `ServerSettingsModal`) are strictly
+  /// gated behind BOTH `kDebugMode` AND `allowDevTools`.
+  bool get isDevToolsEnabled => kDebugMode && allowDevTools;
 
   /// Whether a user-specified custom base URL override is currently active.
   bool get isCustomUrlActive =>
-      customBaseUrl != null && customBaseUrl!.trim().isNotEmpty;
+      isDevToolsEnabled &&
+      customBaseUrl != null &&
+      customBaseUrl!.trim().isNotEmpty;
 
   /// Standard timeout for enqueueing/polling asynchronous regimen batch jobs.
   static const Duration batchRequestTimeout = Duration(seconds: 15);
@@ -138,14 +156,19 @@ class AppConfig {
   /// Active-job polling cadence while a resident has an in-flight batch job.
   static const Duration batchPollInterval = Duration(seconds: 3);
 
-  /// Legacy synchronous timeout budget (no longer used by async batch enqueue/refine).
+  /// Legacy synchronous timeout budget.
   static const Duration regimenRequestTimeout = Duration(seconds: 75);
+
+  /// Default caregiver inactivity timeout duration.
+  Duration get inactivityTimeout => Duration(
+        minutes: inactivityTimeoutMinutes < 1 ? 15 : inactivityTimeoutMinutes,
+      );
 
   /// The default platform base URL for the current environment (ignoring custom overrides).
   String get defaultBaseUrl => resolveDefaultBaseUrl(environment);
 
   /// Resolves the default base URL for local environment based on platform:
-  /// - Android emulator routes to host machine via `http://10.0.2.2:8080/api/v1`
+  /// - Android routes to host machine via `http://127.0.0.1:8080/api/v1` (with `10.0.2.2` debug fallback)
   /// - iOS Simulator / macOS / Web routes to host via `http://localhost:8080/api/v1`
   static String defaultLocalHostUrl() {
     if (kIsWeb) {
@@ -161,29 +184,35 @@ class AppConfig {
 
   /// Resolves the default base URL for a given environment before custom runtime overrides.
   static String resolveDefaultBaseUrl([AppEnvironment? env]) {
-    const rawEnv = String.fromEnvironment('ENVIRONMENT', defaultValue: 'local');
-    final activeEnv = env ?? AppEnvironment.fromString(rawEnv);
+    const rawEnv = String.fromEnvironment('ENVIRONMENT', defaultValue: '');
+    final activeEnv = env ??
+        (rawEnv.isEmpty && kReleaseMode
+            ? AppEnvironment.production
+            : AppEnvironment.fromString(rawEnv.isEmpty ? 'local' : rawEnv));
     const explicitBaseUrl =
         String.fromEnvironment('API_BASE_URL', defaultValue: '');
 
     if (explicitBaseUrl.isNotEmpty) {
-      return normalizeBaseUrl(explicitBaseUrl);
+      final normalized = normalizeBaseUrl(explicitBaseUrl);
+      if (activeEnv.requiresHttps &&
+          !normalized.toLowerCase().startsWith('https://')) {
+        throw ArgumentError(
+          'Non-debug environment (${activeEnv.name}) requires an https:// API_BASE_URL',
+        );
+      }
+      return normalized;
     }
     switch (activeEnv) {
       case AppEnvironment.local:
         return defaultLocalHostUrl();
       case AppEnvironment.uat:
-        return 'https://uat-api.kubocare.com/api/v1';
+        return 'https://uat-api.kubocare.app/api/v1';
       case AppEnvironment.production:
-        return 'https://api.kubocare.com/api/v1';
+        return 'https://api.kubocare.app/api/v1';
     }
   }
 
-  /// Normalizes a user-provided URL or shorthand IP/hostname into a canonical base URL:
-  /// - Prepends `http://` if no scheme is present
-  /// - Defaults to port `:8080` for shorthand host/IP entries without an explicit port
-  /// - Appends `/api/v1` if no path is provided
-  /// - Removes trailing slashes
+  /// Normalizes a user-provided URL or shorthand IP/hostname into a canonical base URL.
   static String normalizeBaseUrl(String rawInput) {
     final trimmed = rawInput.trim();
     if (trimmed.isEmpty) return '';
@@ -254,7 +283,7 @@ class AppConfig {
 
     final mustUseHttps = requireHttps ?? kReleaseMode;
     if (mustUseHttps && !lower.startsWith('https://')) {
-      return 'Production builds require https:// URLs';
+      return 'Non-debug and production builds require https:// URLs';
     }
 
     final candidate = hasHttpScheme ? trimmed : 'http://$trimmed';
@@ -272,7 +301,6 @@ class AppConfig {
       return 'Invalid host or IP address format';
     }
 
-    // If host looks like an IPv4 address (all numeric segments), validate 4 octets 0-255
     final ipv4Candidate = RegExp(r'^\d+(\.\d+)*$');
     if (ipv4Candidate.hasMatch(host)) {
       final parts = host.split('.');
@@ -294,41 +322,75 @@ class AppConfig {
     return null;
   }
 
-  /// Factory loading values from environment / compile-time definitions and persisted overrides
+  /// Factory loading values from environment / compile-time definitions and debug-only persisted overrides.
   factory AppConfig.fromEnvironment([
     AppEnvironment? overrideEnv,
     String? customBaseUrlOverride,
   ]) {
-    const rawEnv = String.fromEnvironment('ENVIRONMENT', defaultValue: 'local');
-    final activeEnv = overrideEnv ?? AppEnvironment.fromString(rawEnv);
+    const rawEnv = String.fromEnvironment('ENVIRONMENT', defaultValue: '');
+    final activeEnv = overrideEnv ??
+        (rawEnv.isEmpty && kReleaseMode
+            ? AppEnvironment.production
+            : AppEnvironment.fromString(rawEnv.isEmpty ? 'local' : rawEnv));
 
-    final persistedCustomUrl =
-        customBaseUrlOverride ?? AppConfigStorage.getCustomBaseUrl();
+    const definedAllowDevTools = bool.fromEnvironment(
+      'ALLOW_DEV_TOOLS',
+      defaultValue: true,
+    );
+    final effectiveAllowDevTools = kDebugMode && definedAllowDevTools;
+
+    final persistedCustomUrl = effectiveAllowDevTools
+        ? (customBaseUrlOverride ?? AppConfigStorage.getCustomBaseUrl())
+        : null;
     final normalizedCustom =
         (persistedCustomUrl != null && persistedCustomUrl.trim().isNotEmpty)
             ? normalizeBaseUrl(persistedCustomUrl)
             : null;
-    final requiresHttps = activeEnv == AppEnvironment.production || kReleaseMode;
+    final requiresHttps = activeEnv.requiresHttps;
     final hasCustom = normalizedCustom != null &&
         (!requiresHttps ||
             normalizedCustom.toLowerCase().startsWith('https://'));
 
-    final resolvedBaseUrl = hasCustom
-        ? normalizedCustom
-        : resolveDefaultBaseUrl(activeEnv);
+    final resolvedBaseUrl =
+        hasCustom ? normalizedCustom : resolveDefaultBaseUrl(activeEnv);
 
-    const geminiApiKey = String.fromEnvironment(
-      'VITE_GEMINI_API_KEY',
-      defaultValue: String.fromEnvironment('GEMINI_API_KEY', defaultValue: ''),
-    );
-
-    const useMockData = bool.fromEnvironment(
+    const definedUseMockData = bool.fromEnvironment(
       'USE_MOCK_DATA',
       defaultValue: false,
     );
+    final effectiveUseMockData = kReleaseMode ? false : definedUseMockData;
 
     const explicitAiUrl =
         String.fromEnvironment('AI_SERVICE_URL', defaultValue: '');
+    String resolvedAiUrl = resolvedBaseUrl;
+    if (explicitAiUrl.isNotEmpty) {
+      final normalizedAi = normalizeBaseUrl(explicitAiUrl);
+      if (requiresHttps && !normalizedAi.toLowerCase().startsWith('https://')) {
+        throw ArgumentError(
+          'Non-debug environment (${activeEnv.name}) requires an https:// AI_SERVICE_URL',
+        );
+      }
+      resolvedAiUrl = normalizedAi;
+    }
+
+    const telemetryIngestionUrl = String.fromEnvironment(
+      'TELEMETRY_INGESTION_URL',
+      defaultValue: '',
+    );
+    const telemetryAppKey = String.fromEnvironment(
+      'TELEMETRY_APP_KEY',
+      defaultValue: '',
+    );
+    const telemetryPrivacySalt = String.fromEnvironment(
+      'TELEMETRY_PRIVACY_SALT',
+      defaultValue: '',
+    );
+    const rawTimeoutMinutes = int.fromEnvironment(
+      'INACTIVITY_TIMEOUT_MINUTES',
+      defaultValue: 15,
+    );
+    final inactivityTimeoutMinutes =
+        rawTimeoutMinutes < 1 ? 15 : rawTimeoutMinutes;
 
     return AppConfig(
       environment: activeEnv,
@@ -336,10 +398,13 @@ class AppConfig {
       customBaseUrl: hasCustom ? resolvedBaseUrl : null,
       authServiceUrl: resolvedBaseUrl,
       careServiceUrl: resolvedBaseUrl,
-      aiServiceUrl:
-          explicitAiUrl.isNotEmpty ? normalizeBaseUrl(explicitAiUrl) : resolvedBaseUrl,
-      geminiApiKey: geminiApiKey,
-      useMockData: useMockData,
+      aiServiceUrl: resolvedAiUrl,
+      useMockData: effectiveUseMockData,
+      allowDevTools: effectiveAllowDevTools,
+      telemetryIngestionUrl: telemetryIngestionUrl,
+      telemetryAppKey: telemetryAppKey,
+      telemetryPrivacySalt: telemetryPrivacySalt,
+      inactivityTimeoutMinutes: inactivityTimeoutMinutes,
     );
   }
 
@@ -351,8 +416,12 @@ class AppConfig {
     String? authServiceUrl,
     String? careServiceUrl,
     String? aiServiceUrl,
-    String? geminiApiKey,
     bool? useMockData,
+    bool? allowDevTools,
+    String? telemetryIngestionUrl,
+    String? telemetryAppKey,
+    String? telemetryPrivacySalt,
+    int? inactivityTimeoutMinutes,
   }) {
     return AppConfig(
       environment: environment ?? this.environment,
@@ -362,20 +431,41 @@ class AppConfig {
       authServiceUrl: authServiceUrl ?? this.authServiceUrl,
       careServiceUrl: careServiceUrl ?? this.careServiceUrl,
       aiServiceUrl: aiServiceUrl ?? this.aiServiceUrl,
-      geminiApiKey: geminiApiKey ?? this.geminiApiKey,
       useMockData: useMockData ?? this.useMockData,
+      allowDevTools: allowDevTools ?? this.allowDevTools,
+      telemetryIngestionUrl:
+          telemetryIngestionUrl ?? this.telemetryIngestionUrl,
+      telemetryAppKey: telemetryAppKey ?? this.telemetryAppKey,
+      telemetryPrivacySalt: telemetryPrivacySalt ?? this.telemetryPrivacySalt,
+      inactivityTimeoutMinutes:
+          inactivityTimeoutMinutes ?? this.inactivityTimeoutMinutes,
     );
   }
 }
 
-/// Dynamic StateNotifier to allow changing environment and base URL at runtime
+/// Dynamic StateNotifier to allow changing environment and base URL at runtime (debug-gated).
 class AppConfigNotifier extends StateNotifier<AppConfig> {
-  AppConfigNotifier([AppConfig? initialConfig])
-      : super(initialConfig ?? AppConfig.fromEnvironment());
+  final VoidCallback? _onBaseUrlChanged;
+
+  AppConfigNotifier([
+    AppConfig? initialConfig,
+    VoidCallback? onBaseUrlChanged,
+  ])  : _onBaseUrlChanged = onBaseUrlChanged,
+        super(initialConfig ?? AppConfig.fromEnvironment());
 
   void setEnvironment(AppEnvironment env, {String? customBaseUrl}) {
+    final requiresHttps = env.requiresHttps;
     if (customBaseUrl != null && customBaseUrl.trim().isNotEmpty) {
+      if (!state.isDevToolsEnabled) {
+        throw StateError('Custom base URL overrides are disabled in release builds');
+      }
       final normalized = AppConfig.normalizeBaseUrl(customBaseUrl);
+      if (requiresHttps && !normalized.toLowerCase().startsWith('https://')) {
+        throw ArgumentError(
+          'Non-debug environment (${env.name}) requires https:// URLs',
+        );
+      }
+      final previousUrl = state.apiBaseUrl;
       AppConfigStorage.saveCustomBaseUrl(normalized);
       final newConfig = AppConfig.fromEnvironment(env, normalized);
       state = newConfig.copyWith(
@@ -385,18 +475,41 @@ class AppConfigNotifier extends StateNotifier<AppConfig> {
         careServiceUrl: normalized,
         aiServiceUrl: normalized,
       );
+      if (previousUrl != normalized) {
+        _onBaseUrlChanged?.call();
+      }
     } else {
-      state = AppConfig.fromEnvironment(env);
+      final previousUrl = state.apiBaseUrl;
+      final defaultUrl = AppConfig.resolveDefaultBaseUrl(env);
+      if (requiresHttps && !defaultUrl.toLowerCase().startsWith('https://')) {
+        throw ArgumentError(
+          'Non-debug environment (${env.name}) requires https:// URLs',
+        );
+      }
+      state = state.copyWith(
+        environment: env,
+        apiBaseUrl: defaultUrl,
+        clearCustomBaseUrl: true,
+        authServiceUrl: defaultUrl,
+        careServiceUrl: defaultUrl,
+        aiServiceUrl: defaultUrl,
+      );
+      if (previousUrl != defaultUrl) {
+        _onBaseUrlChanged?.call();
+      }
     }
   }
 
   Future<void> setCustomBaseUrl(String url) async {
-    final normalized = AppConfig.normalizeBaseUrl(url);
-    final requiresHttps =
-        state.environment == AppEnvironment.production || kReleaseMode;
-    if (requiresHttps && !normalized.toLowerCase().startsWith('https://')) {
-      throw ArgumentError('Production builds require https:// URLs');
+    if (!state.isDevToolsEnabled) {
+      throw StateError('Custom base URL overrides are disabled in release builds');
     }
+    final normalized = AppConfig.normalizeBaseUrl(url);
+    final requiresHttps = state.environment.requiresHttps;
+    if (requiresHttps && !normalized.toLowerCase().startsWith('https://')) {
+      throw ArgumentError('Non-debug and production builds require https:// URLs');
+    }
+    final previousUrl = state.apiBaseUrl;
     await AppConfigStorage.saveCustomBaseUrl(normalized);
     state = state.copyWith(
       apiBaseUrl: normalized,
@@ -405,9 +518,13 @@ class AppConfigNotifier extends StateNotifier<AppConfig> {
       careServiceUrl: normalized,
       aiServiceUrl: normalized,
     );
+    if (previousUrl != normalized) {
+      _onBaseUrlChanged?.call();
+    }
   }
 
   Future<void> resetBaseUrl() async {
+    final previousUrl = state.apiBaseUrl;
     await AppConfigStorage.saveCustomBaseUrl(null);
     final defaultUrl = AppConfig.resolveDefaultBaseUrl(state.environment);
     state = state.copyWith(
@@ -417,9 +534,13 @@ class AppConfigNotifier extends StateNotifier<AppConfig> {
       careServiceUrl: defaultUrl,
       aiServiceUrl: defaultUrl,
     );
+    if (previousUrl != defaultUrl) {
+      _onBaseUrlChanged?.call();
+    }
   }
 
   void setUseMockData(bool useMock) {
+    if (kReleaseMode) return;
     state = state.copyWith(useMockData: useMock);
   }
 }

@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../config/app_config.dart';
 import '../../presentation/auth/demo_login_screen.dart';
 import '../../presentation/auth/login_screen.dart';
 import '../../presentation/auth/caregiver_signup_screen.dart';
@@ -18,19 +20,43 @@ import '../../presentation/ai_assistant/ai_assistant_drawer.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void notify() => notifyListeners();
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
-  return GoRouter(
+  final refreshNotifier = _RouterRefreshNotifier();
+  ref.onDispose(refreshNotifier.dispose);
+
+  // Re-evaluate GoRouter redirect whenever auth state or dev-tools flag changes
+  // (e.g., cold-start restoreSession(), unrecoverable 401 logout, inactivity logout).
+  ref.listen<bool>(
+    authProvider.select((s) => s.isAuthenticated),
+    (_, __) => refreshNotifier.notify(),
+  );
+  ref.listen<bool>(
+    appConfigProvider.select((c) => c.isDevToolsEnabled),
+    (_, __) => refreshNotifier.notify(),
+  );
+
+  final router = GoRouter(
     initialLocation: '/',
     navigatorKey: rootNavigatorKey,
+    refreshListenable: refreshNotifier,
     routes: [
       GoRoute(
         path: '/',
-        builder: (context, state) => const DemoLoginScreen(),
+        builder: (context, state) => const LoginScreen(),
       ),
       GoRoute(
         path: '/login',
         builder: (context, state) => const LoginScreen(),
       ),
+      if (kDebugMode)
+        GoRoute(
+          path: '/demo-login',
+          builder: (context, state) => const DemoLoginScreen(),
+        ),
       GoRoute(
         path: '/signup',
         builder: (context, state) => const CaregiverSignUpScreen(),
@@ -51,68 +77,68 @@ final routerProvider = Provider<GoRouter>((ref) {
           return ResponsiveLayout(navigationShell: navigationShell);
         },
         branches: [
-          // Tab 0: Family Portal
           StatefulShellBranch(
             routes: [
               GoRoute(
                 path: '/portal',
                 builder: (context, state) => FamilyPortalScreen(
-                  onAskKuboTap: () => AiAssistantDrawer.show(context, contextScreen: 'Family Portal'),
+                  onAskKuboTap: () => AiAssistantDrawer.show(context,
+                      contextScreen: 'Family Portal'),
                 ),
               ),
             ],
           ),
-          // Tab 1: Memory Box
           StatefulShellBranch(
             routes: [
               GoRoute(
                 path: '/memories',
                 builder: (context, state) => MemoryBoxScreen(
-                  onAskKuboTap: () => AiAssistantDrawer.show(context, contextScreen: 'Memory Box'),
+                  onAskKuboTap: () => AiAssistantDrawer.show(context,
+                      contextScreen: 'Memory Box'),
                 ),
               ),
             ],
           ),
-          // Tab 2: Mood Journal
           StatefulShellBranch(
             routes: [
               GoRoute(
                 path: '/mood',
                 builder: (context, state) => MoodJournalScreen(
-                  onAskKuboTap: () => AiAssistantDrawer.show(context, contextScreen: 'Mood Journal'),
+                  onAskKuboTap: () => AiAssistantDrawer.show(context,
+                      contextScreen: 'Mood Journal'),
                 ),
               ),
             ],
           ),
-          // Tab 3: Care Tasks
           StatefulShellBranch(
             routes: [
               GoRoute(
                 path: '/tasks',
                 builder: (context, state) => CareTasksScreen(
-                  onAskKuboTap: () => AiAssistantDrawer.show(context, contextScreen: 'Care Tasks'),
+                  onAskKuboTap: () => AiAssistantDrawer.show(context,
+                      contextScreen: 'Care Tasks'),
                 ),
               ),
             ],
           ),
-          // Tab 4: Health & Vitals
           StatefulShellBranch(
             routes: [
               GoRoute(
                 path: '/health',
                 builder: (context, state) => HealthVitalsScreen(
-                  onAskKuboTap: () => AiAssistantDrawer.show(context, contextScreen: 'Health & Vitals'),
+                  onAskKuboTap: () => AiAssistantDrawer.show(context,
+                      contextScreen: 'Health & Vitals'),
                 ),
               ),
             ],
           ),
-          // Tab 5: Activity Guide
           StatefulShellBranch(
             routes: [
               GoRoute(
                 path: '/guide',
                 builder: (context, state) => ActivityGuideScreen(
-                  onAskKuboTap: () => AiAssistantDrawer.show(context, contextScreen: 'Activity Guide'),
+                  onAskKuboTap: () => AiAssistantDrawer.show(context,
+                      contextScreen: 'Activity Guide'),
                 ),
               ),
             ],
@@ -123,10 +149,19 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final authState = ref.read(authProvider);
       final isLoggedIn = authState.user != null;
-      final isAuthPath = state.matchedLocation == '/' ||
-          state.matchedLocation == '/login' ||
-          state.matchedLocation == '/signup' ||
-          state.matchedLocation == '/signup/finalize';
+      final allowDevTools = ref.read(appConfigProvider).isDevToolsEnabled;
+      final loc = state.matchedLocation;
+
+      // Block /demo-login completely when dev tools are disabled (e.g., release builds).
+      if (loc == '/demo-login' && !allowDevTools) {
+        return isLoggedIn ? '/portal' : '/';
+      }
+
+      final isAuthPath = loc == '/' ||
+          loc == '/login' ||
+          loc == '/demo-login' ||
+          loc == '/signup' ||
+          loc == '/signup/finalize';
 
       if (!isLoggedIn && !isAuthPath) {
         return '/';
@@ -137,4 +172,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
   );
+
+  ref.onDispose(router.dispose);
+  return router;
 });

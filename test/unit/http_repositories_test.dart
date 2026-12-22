@@ -13,7 +13,7 @@ import 'package:elderly_mobile/domain/entities/mood_entry.dart';
 import 'package:elderly_mobile/domain/entities/memory_item.dart';
 
 void main() {
-  group('HTTP Repositories Fallback & Contract Tests', () {
+  group('HTTP Repositories Fail-Closed & Contract Tests (FR-001)', () {
     late ApiClient apiClient;
     late DebugPrintCallback originalDebugPrint;
 
@@ -33,90 +33,99 @@ void main() {
       debugPrint = originalDebugPrint;
     });
 
-    test('HttpResidentRepository falls back cleanly when offline', () async {
+    test('HttpResidentRepository fails closed with ApiException when offline', () async {
       final repo = HttpResidentRepository(apiClient: apiClient);
-      final resident = await repo.getResident('res_margaret');
-      expect(resident, isNotNull);
-      expect(resident!.name, contains('Margaret'));
-      expect(resident.milestones.isNotEmpty, isTrue);
-
-      final all = await repo.listResidents();
-      expect(all.length, greaterThanOrEqualTo(3));
+      await expectLater(
+        () => repo.getResident('res_margaret'),
+        throwsA(isA<ApiException>()),
+      );
+      await expectLater(
+        () => repo.listResidents(),
+        throwsA(isA<ApiException>()),
+      );
     });
 
-    test('HttpMealRepository falls back cleanly when offline', () async {
+    test('HttpMealRepository fails closed with ApiException when offline', () async {
       final repo = HttpMealRepository(apiClient: apiClient);
-      final library = await repo.getFoodLibrary();
-      expect(library.isNotEmpty, isTrue);
-
-      final meals = await repo.getTodayMeals('res_margaret');
-      expect(meals.isNotEmpty, isTrue);
-
-      final logged = await repo.logMeal(
-        'res_margaret',
-        MealLog(
-          id: 'test_meal',
-          residentId: 'res_margaret',
-          mealType: MealType.dinner,
-          timestamp: DateTime.now(),
-          items: [library.first],
-          actualIntakePercent: 80,
-          recordedBy: 'Nurse',
-        ),
+      await expectLater(
+        () => repo.getFoodLibrary(),
+        throwsA(isA<ApiException>()),
       );
-      expect(logged.actualIntakePercent, 80);
+      await expectLater(
+        () => repo.getTodayMeals('res_margaret'),
+        throwsA(isA<ApiException>()),
+      );
+      await expectLater(
+        () => repo.logMeal(
+          'res_margaret',
+          MealLog(
+            id: 'test_meal',
+            residentId: 'res_margaret',
+            mealType: MealType.dinner,
+            timestamp: DateTime.now(),
+            items: const [],
+            actualIntakePercent: 80,
+            recordedBy: 'Nurse',
+          ),
+        ),
+        throwsA(isA<ApiException>()),
+      );
     });
 
-    test('HttpMoodRepository falls back cleanly when offline', () async {
+    test('HttpMoodRepository fails closed with ApiException when offline', () async {
       final repo = HttpMoodRepository(apiClient: apiClient);
-      final moods = await repo.getMoods('res_margaret');
-      expect(moods.isNotEmpty, isTrue);
-
-      final logged = await repo.logMood(
-        'res_margaret',
-        MoodEntry(
-          id: 'test_mood',
-          residentId: 'res_margaret',
-          mood: MoodType.happy,
-          timestamp: DateTime.now(),
-          recordedBy: 'Nurse',
-          notes: 'Feeling great',
-        ),
+      await expectLater(
+        () => repo.getMoods('res_margaret'),
+        throwsA(isA<ApiException>()),
       );
-      expect(logged.mood, MoodType.happy);
+      await expectLater(
+        () => repo.logMood(
+          'res_margaret',
+          MoodEntry(
+            id: 'test_mood',
+            residentId: 'res_margaret',
+            mood: MoodType.happy,
+            timestamp: DateTime.now(),
+            recordedBy: 'Nurse',
+            notes: 'Feeling great',
+          ),
+        ),
+        throwsA(isA<ApiException>()),
+      );
     });
 
-    test('HttpMemoryRepository falls back cleanly when offline', () async {
+    test('HttpMemoryRepository fails closed with ApiException when offline', () async {
       final repo = HttpMemoryRepository(apiClient: apiClient);
-      final memories = await repo.getMemories('res_margaret');
-      expect(memories.isNotEmpty, isTrue);
-
-      final created = await repo.createMemory(
-        'res_margaret',
-        MemoryItem(
-          id: 'test_mem',
-          residentId: 'res_margaret',
-          format: MemoryFormat.photo,
-          title: 'Special Memory',
-          date: DateTime.now(),
-          sharedBy: 'Daughter',
-        ),
+      await expectLater(
+        () => repo.getMemories('res_margaret'),
+        throwsA(isA<ApiException>()),
       );
-      expect(created.title, 'Special Memory');
-
-      final deleted = await repo.deleteMemory('res_margaret', created.id);
-      expect(deleted, isTrue);
+      await expectLater(
+        () => repo.createMemory(
+          'res_margaret',
+          MemoryItem(
+            id: 'test_mem',
+            residentId: 'res_margaret',
+            format: MemoryFormat.photo,
+            title: 'Special Memory',
+            date: DateTime.now(),
+            sharedBy: 'Daughter',
+          ),
+        ),
+        throwsA(isA<ApiException>()),
+      );
     });
 
-    test('HttpAiAssistantRepository falls back cleanly when offline', () async {
+    test('HttpAiAssistantRepository fails closed with ApiException when offline', () async {
       final repo = HttpAiAssistantRepository(apiClient: apiClient);
-      final reply = await repo.getResponse('What should I bring to visit Margaret?');
-      expect(reply.isNotEmpty, isTrue);
-      expect(reply.toLowerCase(), contains('visit'));
-
-      final stream = repo.streamResponse('Hello');
-      final chunks = await stream.toList();
-      expect(chunks.isNotEmpty, isTrue);
+      await expectLater(
+        () => repo.getResponse('What should I bring to visit Margaret?'),
+        throwsA(isA<ApiException>()),
+      );
+      await expectLater(
+        () => repo.streamResponse('Hello').toList(),
+        throwsA(isA<ApiException>()),
+      );
     });
   });
 }

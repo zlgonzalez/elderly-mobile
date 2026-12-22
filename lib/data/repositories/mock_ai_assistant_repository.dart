@@ -1,15 +1,10 @@
 import 'dart:async';
-import '../../core/config/app_config.dart';
 import 'ai_assistant_repository.dart';
 
 // [MICROSERVICE_INTEGRATION_POINT]: AiService - Mock Implementation
-// Provides streaming elder-care AI responses with automatic offline fallback to curated Montessori guidance.
+// Provides streaming elder-care AI responses in mock/test mode.
 class MockAiAssistantRepository implements AiAssistantRepository {
-  final String? _apiKey;
-
-  MockAiAssistantRepository({String? apiKey}) : _apiKey = apiKey ?? AppConfig.fromEnvironment().geminiApiKey;
-
-  String? get apiKey => _apiKey;
+  MockAiAssistantRepository();
 
   @override
   Stream<String> streamResponse(

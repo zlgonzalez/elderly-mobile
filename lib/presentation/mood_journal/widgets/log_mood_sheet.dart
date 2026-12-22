@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/entities/mood_entry.dart';
 import '../../auth/auth_provider.dart';
@@ -33,7 +34,7 @@ class _LogMoodSheetState extends ConsumerState<LogMoodSheet> {
     super.dispose();
   }
 
-  void _saveMood() {
+  Future<void> _saveMood() async {
     if (!_formKey.currentState!.validate()) return;
 
     final resident = ref.read(residentProvider);
@@ -46,15 +47,23 @@ class _LogMoodSheetState extends ConsumerState<LogMoodSheet> {
       notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
     );
 
-    ref.read(moodJournalProvider.notifier).logMood(entry);
-    Navigator.of(context).pop();
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Mood "${_selectedMood.label}" logged by ${entry.recordedBy}'),
-        backgroundColor: AppColors.primary,
-      ),
-    );
+    try {
+      await ref.read(moodJournalProvider.notifier).logMood(entry);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Mood "${_selectedMood.label}" logged by ${entry.recordedBy}'),
+          backgroundColor: AppColors.primary,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e is ApiException ? e.message : 'Unable to save mood entry. Please try again.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: AppColors.allergyRed),
+      );
+    }
   }
 
   @override

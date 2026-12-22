@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/network/api_client.dart';
 import '../../data/repositories/meal_repository.dart';
 import '../../domain/entities/meal_log.dart';
 import '../family_portal/resident_provider.dart';
@@ -7,6 +8,7 @@ class MealTrackerState {
   final List<MealLog> todayMeals;
   final List<FoodItem> foodLibrary;
   final bool isLoading;
+  final String? errorMessage;
   final MealType selectedMealType;
   final NutritionTargets targets;
 
@@ -14,6 +16,7 @@ class MealTrackerState {
     this.todayMeals = const [],
     this.foodLibrary = const [],
     this.isLoading = false,
+    this.errorMessage,
     this.selectedMealType = MealType.breakfast,
     this.targets = const NutritionTargets(),
   });
@@ -34,6 +37,8 @@ class MealTrackerState {
     List<MealLog>? todayMeals,
     List<FoodItem>? foodLibrary,
     bool? isLoading,
+    String? errorMessage,
+    bool clearError = false,
     MealType? selectedMealType,
     NutritionTargets? targets,
   }) {
@@ -41,6 +46,7 @@ class MealTrackerState {
       todayMeals: todayMeals ?? this.todayMeals,
       foodLibrary: foodLibrary ?? this.foodLibrary,
       isLoading: isLoading ?? this.isLoading,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       selectedMealType: selectedMealType ?? this.selectedMealType,
       targets: targets ?? this.targets,
     );
@@ -61,16 +67,26 @@ class MealTrackerNotifier extends StateNotifier<MealTrackerState> {
   }
 
   Future<void> loadData() async {
-    state = state.copyWith(isLoading: true);
-    final library = await _repository.getFoodLibrary();
-    final meals = await _repository.getTodayMeals(_residentId);
-    final targets = await _repository.getNutritionTargets(_residentId);
-    state = state.copyWith(
-      foodLibrary: library,
-      todayMeals: meals,
-      targets: targets,
-      isLoading: false,
-    );
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final library = await _repository.getFoodLibrary();
+      final meals = await _repository.getTodayMeals(_residentId);
+      final targets = await _repository.getNutritionTargets(_residentId);
+      if (!mounted) return;
+      state = state.copyWith(
+        foodLibrary: library,
+        todayMeals: meals,
+        targets: targets,
+        isLoading: false,
+        clearError: true,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e is ApiException ? e.message : e.toString(),
+      );
+    }
   }
 
   void setSelectedMealType(MealType type) {
@@ -79,12 +95,14 @@ class MealTrackerNotifier extends StateNotifier<MealTrackerState> {
 
   Future<void> logMeal(MealLog meal) async {
     final created = await _repository.logMeal(_residentId, meal);
-    state = state.copyWith(todayMeals: [created, ...state.todayMeals]);
+    if (!mounted) return;
+    state = state.copyWith(todayMeals: [created, ...state.todayMeals], clearError: true);
   }
 
   Future<void> addCustomFood(FoodItem food) async {
     final created = await _repository.addCustomFood(food);
-    state = state.copyWith(foodLibrary: [...state.foodLibrary, created]);
+    if (!mounted) return;
+    state = state.copyWith(foodLibrary: [...state.foodLibrary, created], clearError: true);
   }
 }
 

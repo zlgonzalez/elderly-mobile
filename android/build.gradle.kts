@@ -32,7 +32,7 @@ subprojects {
                         val setNamespace = android.javaClass.getMethod("setNamespace", String::class.java)
                         val targetNamespace = when (project.name) {
                             "isar_flutter_libs" -> "dev.isar.isar_flutter_libs"
-                            else -> "com.example.${project.name.replace("-", "_")}"
+                            else -> "com.kubocare.${project.name.replace("-", "_")}"
                         }
                         setNamespace.invoke(android, targetNamespace)
                     }

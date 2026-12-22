@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/fixtures/resident_fixtures.dart';
 import '../../../domain/entities/resident.dart';
@@ -133,15 +134,22 @@ class _RecordVitalsFormState extends ConsumerState<RecordVitalsForm> {
       clinicalNotes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
     );
 
-    await ref.read(healthVitalsProvider.notifier).recordVitals(vital);
-
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Vital signs recorded (${vital.bloodPressure}, ${vital.heartRate} BPM) by ${vital.recordedBy}'),
-        backgroundColor: AppColors.primary,
-      ),
-    );
+    try {
+      await ref.read(healthVitalsProvider.notifier).recordVitals(vital);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Vital signs recorded (${vital.bloodPressure}, ${vital.heartRate} BPM) by ${vital.recordedBy}'),
+          backgroundColor: AppColors.primary,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e is ApiException ? e.message : 'Unable to record vital signs. Please try again.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: AppColors.allergyRed),
+      );
+    }
   }
 
   @override

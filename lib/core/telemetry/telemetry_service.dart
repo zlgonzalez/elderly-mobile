@@ -8,6 +8,7 @@ import 'queue/batch_dispatcher.dart';
 import 'queue/bounded_ring_buffer.dart';
 
 class TelemetryService {
+  static const int maxStagedEvents = 500;
   static final TelemetryService instance = TelemetryService._internal();
 
   TelemetryService._internal() {
@@ -18,30 +19,75 @@ class TelemetryService {
 
   late final TelemetryConfigManager configManager;
   late final BoundedRingBuffer buffer;
-  late final PIISanitizer sanitizer;
+  PIISanitizer sanitizer = PIISanitizer();
   BatchDispatcher? dispatcher;
-  late final CrashInterceptor _crashInterceptor;
+  CrashInterceptor? _crashInterceptor;
   bool _initialized = false;
   final List<TelemetryEvent> _stagedEvents = [];
 
+  bool get isInitialized => _initialized;
+  bool get isDispatcherActive => dispatcher != null;
+
+  static bool _isValidProductionEndpoint(String url) {
+    final lower = url.trim().toLowerCase();
+    if (!lower.startsWith('https://')) return false;
+    final uri = Uri.tryParse(lower);
+    if (uri == null || uri.host.isEmpty) return false;
+    if (uri.host == '127.0.0.1' ||
+        uri.host == 'localhost' ||
+        uri.host == '10.0.2.2') {
+      return false;
+    }
+    return true;
+  }
+
   void initialize({
     String appVersion = '1.0.0+1',
-    String ingestionUrl = 'http://127.0.0.1:8080/api/v1/telemetry/events',
-    String appKey = 'dev-telemetry-app-key',
+    String ingestionUrl = '',
+    String appKey = '',
+    String privacySalt = '',
     String Function()? authTokenProvider,
     void Function(TelemetryEvent event)? onEventCaptured,
+    bool? releaseModeOverride,
   }) {
     if (_initialized) return;
     _initialized = true;
 
-    dispatcher = BatchDispatcher(
-      buffer: buffer,
-      configManager: configManager,
-      ingestionUrl: ingestionUrl,
-      appKey: appKey,
-      authTokenProvider: authTokenProvider,
-    );
-    dispatcher?.start();
+    final isRelease = releaseModeOverride ?? kReleaseMode;
+    final cleanUrl = ingestionUrl.trim();
+    final cleanKey = appKey.trim();
+    final cleanSalt = privacySalt.trim();
+
+    if (cleanSalt.isNotEmpty) {
+      sanitizer = PIISanitizer(appSalt: cleanSalt);
+    }
+
+    // FR-015 & FR-018: Never default to 127.0.0.1, dev-telemetry-app-key, or hardcoded salt in release builds.
+    final canDispatch = isRelease
+        ? (_isValidProductionEndpoint(cleanUrl) &&
+            cleanKey.isNotEmpty &&
+            cleanKey != 'dev-telemetry-app-key' &&
+            cleanSalt.isNotEmpty &&
+            cleanSalt != PIISanitizer.defaultDevSalt)
+        : (cleanUrl.isNotEmpty && cleanKey.isNotEmpty);
+
+    if (canDispatch) {
+      dispatcher = BatchDispatcher(
+        buffer: buffer,
+        configManager: configManager,
+        ingestionUrl: cleanUrl,
+        appKey: cleanKey,
+        authTokenProvider: authTokenProvider,
+      );
+      dispatcher?.start();
+    } else {
+      dispatcher = null;
+      if (kDebugMode) {
+        debugPrint(
+          '[TelemetryService] Telemetry dispatcher disabled (unconfigured or non-HTTPS endpoint).',
+        );
+      }
+    }
 
     _crashInterceptor = CrashInterceptor(
       appVersion: appVersion,
@@ -52,7 +98,7 @@ class TelemetryService {
       },
     );
 
-    _crashInterceptor.initialize();
+    _crashInterceptor?.initialize();
   }
 
   bool recordEvent(TelemetryEvent event) {
@@ -76,9 +122,14 @@ class TelemetryService {
     );
 
     if (kDebugMode) {
-      debugPrint('[TELEMETRY] [${sanitizedEvent.category.value}] ${sanitizedEvent.eventName}');
+      debugPrint(
+          '[TELEMETRY] [${sanitizedEvent.category.value}] ${sanitizedEvent.eventName}');
     }
 
+    // FR-017: Strictly cap in-memory staging queue with FIFO ring eviction.
+    while (_stagedEvents.length >= maxStagedEvents) {
+      _stagedEvents.removeAt(0);
+    }
     _stagedEvents.add(sanitizedEvent);
     buffer.enqueue(sanitizedEvent);
     dispatcher?.onEventEnqueued();
@@ -93,9 +144,23 @@ class TelemetryService {
   }
 
   void dispose() {
-    _crashInterceptor.dispose();
+    _crashInterceptor?.dispose();
+    _crashInterceptor = null;
     dispatcher?.stop();
+    dispatcher = null;
     configManager.dispose();
+    _initialized = false;
+  }
+
+  @visibleForTesting
+  void resetForTesting() {
+    _crashInterceptor?.dispose();
+    _crashInterceptor = null;
+    dispatcher?.stop();
+    dispatcher = null;
+    _stagedEvents.clear();
+    buffer.clear();
+    sanitizer = PIISanitizer();
     _initialized = false;
   }
 }
