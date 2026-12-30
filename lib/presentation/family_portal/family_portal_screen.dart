@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
+import '../../domain/entities/user_profile.dart';
+import '../auth/auth_provider.dart';
+import '../notifications/notifications_provider.dart';
+import '../shared/no_residents_empty_state.dart';
 import '../shared/resident_header.dart';
 import '../shared/ask_kubo_floating_button.dart';
 import 'resident_provider.dart';
@@ -23,7 +27,33 @@ class FamilyPortalScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final resident = ref.watch(residentProvider);
+    final resident = ref.watch(activeResidentProvider);
+    final user = ref.watch(authProvider).user;
+    final isFamily = user?.role == UserRole.familyMember;
+    final pendingFamilyNotices = ref.watch(
+      notificationsProvider.select((s) => s.pendingFamilyAccessRequests),
+    );
+
+    if (resident == null) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: SafeArea(
+          child: Column(
+            children: [
+              const ResidentHeader(activeTabIndex: 0),
+              Expanded(
+                child: NoResidentsEmptyState(
+                  onRefresh: () async {
+                    await ref.read(residentRosterProvider.notifier).refresh();
+                    await ref.read(notificationsProvider.notifier).refresh();
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -32,11 +62,74 @@ class FamilyPortalScreen extends ConsumerWidget {
           children: [
             const ResidentHeader(activeTabIndex: 0),
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.only(bottom: 80),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+              child: RefreshIndicator(
+                onRefresh: () async {
+                  await ref.read(residentRosterProvider.notifier).refresh();
+                  await ref.read(notificationsProvider.notifier).refresh();
+                },
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.only(bottom: 80),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (isFamily && pendingFamilyNotices.isNotEmpty)
+                        Container(
+                          margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceVariant,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: AppColors.primary),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.person_add_alt_1_rounded,
+                                  color: AppColors.primary),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  pendingFamilyNotices.first.title,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(48, 48),
+                                ),
+                                onPressed: () {
+                                  final reqId =
+                                      pendingFamilyNotices.first.requestId;
+                                  if (reqId != null && reqId.isNotEmpty) {
+                                    context.push('/caregiver-requests/$reqId');
+                                  } else {
+                                    context.push('/notifications');
+                                  }
+                                },
+                                child: const Text('Review'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (isFamily)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(48, 48),
+                              ),
+                              onPressed: () => context
+                                  .push('/residents/${resident.id}/caregivers'),
+                              icon: const Icon(Icons.people_outline_rounded),
+                              label: const Text('Caregivers'),
+                            ),
+                          ),
+                        ),
                     // Active wellbeing alert banner (FR-015)
                     WellbeingAlertBanner(
                       title: 'Lunch Intake Alert (50% Eaten)',
@@ -337,6 +430,7 @@ class FamilyPortalScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+            ),
             ),
           ],
         ),

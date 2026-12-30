@@ -1,4 +1,5 @@
 import '../../core/network/api_client.dart';
+import '../../domain/entities/caregiver_access.dart';
 import '../../domain/entities/resident.dart';
 import '../fixtures/resident_fixtures.dart';
 import 'resident_repository.dart';
@@ -6,7 +7,8 @@ import 'resident_repository.dart';
 class HttpResidentRepository implements ResidentRepository {
   final ApiClient _apiClient;
 
-  HttpResidentRepository({required ApiClient apiClient}) : _apiClient = apiClient;
+  HttpResidentRepository({required ApiClient apiClient})
+      : _apiClient = apiClient;
 
   @override
   Future<Resident?> getResident(String id) async {
@@ -20,7 +22,7 @@ class HttpResidentRepository implements ResidentRepository {
 
   @override
   Future<List<Resident>> listResidents() async {
-    final res = await _apiClient.get('/patients');
+    final res = await _apiClient.get('/patients/');
     if (res is List) {
       return res.map((item) {
         final map = item as Map<String, dynamic>;
@@ -29,6 +31,27 @@ class HttpResidentRepository implements ResidentRepository {
       }).toList();
     }
     return const [];
+  }
+
+  @override
+  Future<Resident> createResident(
+    CreateResidentInput input, {
+    required String idempotencyKey,
+  }) async {
+    final res = await _apiClient.post(
+      '/patients/',
+      body: input.toJson(),
+      extraHeaders: idempotencyKey.isNotEmpty
+          ? {'Idempotency-Key': idempotencyKey}
+          : null,
+    );
+    if (res is Map<String, dynamic>) {
+      return _mapPatientToResident(res, fallbackId: res['id']?.toString() ?? '');
+    }
+    throw const ApiException(
+      statusCode: 500,
+      message: 'Unexpected response when creating resident.',
+    );
   }
 
   @override
@@ -54,98 +77,90 @@ class HttpResidentRepository implements ResidentRepository {
     });
   }
 
-  Resident _mapPatientToResident(Map<String, dynamic> data, {required String fallbackId}) {
+  /// Maps a backend patient JSON payload to a [Resident].
+  /// Never substitutes fixture data for real (non-demo) residents (FR-001a).
+  Resident _mapPatientToResident(
+    Map<String, dynamic> data, {
+    required String fallbackId,
+  }) {
     final uuid = data['id']?.toString() ?? fallbackId;
-    final fixture = ResidentFixtures.findById(uuid);
+    final isDemo = data['is_demo'] as bool? ?? false;
 
-    final fullName = data['full_name']?.toString() ??
-        '${data['first_name'] ?? ''} ${data['last_name'] ?? ''}'.trim();
-    
-    int age = fixture.age;
+    final fullName = (data['full_name']?.toString().trim().isNotEmpty == true)
+        ? data['full_name'].toString().trim()
+        : '${data['first_name'] ?? ''} ${data['last_name'] ?? ''}'.trim();
+
+    int age = 0;
     if (data['date_of_birth'] != null) {
-      final dobStr = data['date_of_birth'].toString();
-      final dob = DateTime.tryParse(dobStr);
+      final dob = DateTime.tryParse(data['date_of_birth'].toString());
       if (dob != null) {
         final now = DateTime.now();
-        age = now.year - dob.year - ((now.month < dob.month || (now.month == dob.month && now.day < dob.day)) ? 1 : 0);
+        age = now.year -
+            dob.year -
+            ((now.month < dob.month ||
+                    (now.month == dob.month && now.day < dob.day))
+                ? 1
+                : 0);
+        if (age < 0) age = 0;
       }
     }
 
-    final rawAvatar = (data['avatar_url'] != null && data['avatar_url'].toString().isNotEmpty)
-        ? data['avatar_url'].toString()
-        : fixture.avatarUrl;
-    final avatarUrl = _apiClient.resolveMediaUrl(rawAvatar);
-    final biography = (data['biography'] != null && data['biography'].toString().isNotEmpty)
-        ? data['biography'].toString()
-        : fixture.biography;
-    final quote = (data['quote'] != null && data['quote'].toString().isNotEmpty)
-        ? data['quote'].toString()
-        : fixture.quote;
-    final education = (data['education'] != null && data['education'].toString().isNotEmpty)
-        ? data['education'].toString()
-        : fixture.education;
+    final rawAvatar = data['avatar_url']?.toString() ?? '';
+    final avatarUrl =
+        rawAvatar.isNotEmpty ? _apiClient.resolveMediaUrl(rawAvatar) : '';
 
-    List<String> interests = fixture.interests;
-    if (data['interests'] is List && (data['interests'] as List).isNotEmpty) {
-      interests = (data['interests'] as List).map((e) => e.toString()).toList();
-    }
-
-    List<Milestone> milestones = fixture.milestones;
-    if (data['milestones'] is List && (data['milestones'] as List).isNotEmpty) {
-      milestones = (data['milestones'] as List)
-          .map((m) => Milestone.fromJson(m as Map<String, dynamic>))
-          .toList();
-    }
-
-    List<String> conditions = fixture.conditions;
-    if (data['conditions'] is List && (data['conditions'] as List).isNotEmpty) {
-      conditions = (data['conditions'] as List).map((e) => e.toString()).toList();
-    }
-
-    List<String> allergies = fixture.allergies;
-    if (data['allergies'] is List && (data['allergies'] as List).isNotEmpty) {
-      allergies = (data['allergies'] as List).map((e) => e.toString()).toList();
-    }
-
-    List<ContactPerson> contacts = fixture.contacts;
-    if (data['contacts'] is List && (data['contacts'] as List).isNotEmpty) {
-      contacts = (data['contacts'] as List)
-          .map((c) => ContactPerson.fromJson(c as Map<String, dynamic>))
-          .toList();
-    }
+    final interests = (data['interests'] is List)
+        ? (data['interests'] as List).map((e) => e.toString()).toList()
+        : <String>[];
+    final milestones = (data['milestones'] is List)
+        ? (data['milestones'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map(Milestone.fromJson)
+            .toList()
+        : <Milestone>[];
+    final conditions = (data['conditions'] is List)
+        ? (data['conditions'] as List).map((e) => e.toString()).toList()
+        : <String>[];
+    final allergies = (data['allergies'] is List)
+        ? (data['allergies'] as List).map((e) => e.toString()).toList()
+        : <String>[];
+    final contacts = (data['contacts'] is List)
+        ? (data['contacts'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map(ContactPerson.fromJson)
+            .toList()
+        : <ContactPerson>[];
 
     final cognitiveCap = (data['cognitive_capability'] as String?)?.trim();
     final physicalCap = (data['physical_capability'] as String?)?.trim();
     final cognitiveStage = (data['cognitive_stage'] as String?)?.trim();
-    final motorLimitations = (data['motor_limitations'] as List<dynamic>?)
-        ?.map((e) => e.toString())
-        .toList();
+    final motorLimitations = (data['motor_limitations'] is List)
+        ? (data['motor_limitations'] as List).map((e) => e.toString()).toList()
+        : const <String>[];
 
-    return fixture.copyWith(
-      id: fixture.id,
-      name: fullName.isNotEmpty ? fullName : fixture.name,
-      age: age > 0 ? age : fixture.age,
+    return Resident(
+      id: uuid,
+      name: fullName.isNotEmpty ? fullName : 'Resident',
+      age: age,
       avatarUrl: avatarUrl,
-      biography: biography,
-      quote: quote,
-      education: education,
+      biography: data['biography']?.toString() ?? '',
+      quote: data['quote']?.toString() ?? '',
+      education: data['education']?.toString() ?? '',
       interests: interests,
       milestones: milestones,
       conditions: conditions,
       allergies: allergies,
       contacts: contacts,
-      cognitiveCapability: (cognitiveCap != null && cognitiveCap.isNotEmpty)
-          ? cognitiveCap
-          : fixture.cognitiveCapability,
-      physicalCapability: (physicalCap != null && physicalCap.isNotEmpty)
-          ? physicalCap
-          : fixture.physicalCapability,
+      cognitiveCapability:
+          (cognitiveCap != null && cognitiveCap.isNotEmpty) ? cognitiveCap : null,
+      physicalCapability:
+          (physicalCap != null && physicalCap.isNotEmpty) ? physicalCap : null,
       cognitiveStage: (cognitiveStage != null && cognitiveStage.isNotEmpty)
           ? cognitiveStage
-          : fixture.cognitiveStage,
-      motorLimitations: (motorLimitations != null && motorLimitations.isNotEmpty)
-          ? motorLimitations
-          : fixture.motorLimitations,
+          : null,
+      motorLimitations: motorLimitations,
+      accessSource: data['access_source']?.toString(),
+      isDemo: isDemo,
     );
   }
 }

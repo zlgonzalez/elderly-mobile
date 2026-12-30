@@ -33,6 +33,7 @@
 - `windows` — Windows desktop host shell built with CMake and Win32 to host the Flutter engine; **code-owned**
 - `Regimen Timeout Sync & Delivery` — Delivers non-blocking background batch regimen completion with direct-by-job-ID fallback polling and renders both preview and applied activity reviews via the official Dart A2UI v1.0 renderer; **distilled** → `specs/000-product-baseline`
 - `Caregiver Sign-Up & Auth Flow` — Adds caregiver email sign-up initiation, deep-link and in-app 6-digit finalization with editable username and password setup, auto-login into the standalone care portal, and header Sign Out; **distilled** → `specs/000-product-baseline`
+- `Caregiver Resident Onboarding & Family-Approved Access` — Strictly scoped `ResidentRosterNotifier` & nullable `activeResidentProvider`, welcoming `NoResidentsEmptyState`, three-path Add Resident hub (`AddResidentHubScreen`, `CreateResidentScreen`, `FindResidentScreen`), family notifications & request review (`NotificationsScreen`, `CaregiverRequestReviewScreen`), and family caregiver management (`FamilyCaregiversScreen`); **distilled** → `specs/000-product-baseline`
 
 ---
 
@@ -283,6 +284,20 @@ Hardens the mobile client for HIPAA-aligned production security and App Store / 
 - **Store flavors & CI/CD** — Migrates to `com.kubocare.app` (`Kubo Care`) with `dev`/`uat`/`prod` Android and iOS flavors, fail-closed CI release signing, `--obfuscate --split-debug-info`, and `.github/workflows/release.yml`.
 
 For every requirement, threshold, and entity shape, see `specs/000-product-baseline/spec.md` (Domain 9).
+Do not restate those details here — this section indexes the spec.
+---
+
+## Caregiver Resident Onboarding & Family-Approved Access
+<!-- blueprint:section state=distilled owner=specs/000-product-baseline -->
+> **Distilled — owned by `specs/000-product-baseline`.** (implemented at `lib/domain/entities/caregiver_access.dart`, `lib/domain/entities/app_notification.dart`, `lib/data/repositories/*caregiver_access*`, `lib/data/repositories/*notification*`, `lib/presentation/residents/`, `lib/presentation/notifications/`, `lib/presentation/shared/no_residents_empty_state.dart`, `lib/presentation/shared/resident_switch_modal.dart`, and `lib/core/router/app_router.dart`) The full detail lives in the canonical baseline spec, which is the source of truth. This section is a summary + index.
+
+Delivers strictly scoped caregiver resident rosters, intuitive three-path resident onboarding, family-approved access requests with in-app notifications and deep links, and family caregiver management. At a glance:
+
+- **Scoped roster & empty states (`lib/presentation/family_portal/resident_provider.dart`, `resident_switch_modal.dart`, `no_residents_empty_state.dart`)** — Eliminates live-mode `ResidentFixtures` fallback, exposes nullable `activeResidentProvider`, separates "Waiting for approval" pending requests in the switcher, and shows `NoResidentsEmptyState` when zero residents are accessible.
+- **Add Resident hub, creation & lookup (`lib/presentation/residents/`)** — Provides `AddResidentHubScreen` (with instant Demo Resident add), multi-step `CreateResidentScreen` (with stable `Idempotency-Key`, dirty-form guard, draft preservation across session expiry, and post-create 7-day regimen CTA), and exact-match `FindResidentScreen` (handling neutral no-match, `already_yours`, `approval_available=false`, cool-downs, and `429` rate limits).
+- **Notifications, family review & caregiver management (`lib/presentation/notifications/`, `lib/presentation/residents/family_caregivers_screen.dart`, `lib/core/router/app_router.dart`)** — Adds unread bell badge in `ResidentHeader`, `/notifications`, `/caregiver-requests/:id` (with post-login deep-link redirect preservation), and `/residents/:id/caregivers` for viewing/removing caregivers and stopping revoked regimen polling.
+
+For every requirement, threshold, and entity shape, see `specs/000-product-baseline/spec.md` (Domain 10).
 Do not restate those details here — this section indexes the spec.
 ---
 

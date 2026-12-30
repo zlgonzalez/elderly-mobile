@@ -63,6 +63,8 @@ class Resident {
   final String? physicalCapability;
   final String? cognitiveStage;
   final List<String> motorLimitations;
+  final String? accessSource;
+  final bool isDemo;
 
   const Resident({
     required this.id,
@@ -81,6 +83,8 @@ class Resident {
     this.physicalCapability,
     this.cognitiveStage,
     this.motorLimitations = const [],
+    this.accessSource,
+    this.isDemo = false,
   });
 
   String get fullName => name;
@@ -106,6 +110,8 @@ class Resident {
     String? physicalCapability,
     String? cognitiveStage,
     List<String>? motorLimitations,
+    String? accessSource,
+    bool? isDemo,
   }) {
     return Resident(
       id: id ?? this.id,
@@ -124,6 +130,8 @@ class Resident {
       physicalCapability: physicalCapability ?? this.physicalCapability,
       cognitiveStage: cognitiveStage ?? this.cognitiveStage,
       motorLimitations: motorLimitations ?? this.motorLimitations,
+      accessSource: accessSource ?? this.accessSource,
+      isDemo: isDemo ?? this.isDemo,
     );
   }
 
@@ -144,6 +152,8 @@ class Resident {
     'physicalCapability': physicalCapability,
     'cognitiveStage': cognitiveStage,
     'motorLimitations': motorLimitations,
+    if (accessSource != null) 'accessSource': accessSource,
+    'isDemo': isDemo,
   };
 
   factory Resident.fromJson(Map<String, dynamic> json) => Resident(
@@ -175,5 +185,7 @@ class Resident {
             ?.map((e) => e.toString())
             .toList() ??
         const [],
+    accessSource: json['accessSource'] as String? ?? json['access_source'] as String?,
+    isDemo: (json['isDemo'] ?? json['is_demo']) as bool? ?? false,
   );
 }
