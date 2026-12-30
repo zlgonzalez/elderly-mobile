@@ -17,8 +17,17 @@ import '../../presentation/care_tasks/care_tasks_screen.dart';
 import '../../presentation/health_vitals/health_vitals_screen.dart';
 import '../../presentation/activity_guide/activity_guide_screen.dart';
 import '../../presentation/ai_assistant/ai_assistant_drawer.dart';
+import '../../presentation/residents/add_resident_hub_screen.dart';
+import '../../presentation/residents/create_resident_screen.dart';
+import '../../presentation/residents/find_resident_screen.dart';
+import '../../presentation/residents/family_caregivers_screen.dart';
+import '../../presentation/notifications/notifications_screen.dart';
+import '../../presentation/notifications/caregiver_request_review_screen.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
+
+/// Holds a pending deep-link or mid-flow return path across login/session expiry (FR-015, FR-024a).
+final pendingReturnLocationProvider = StateProvider<String?>((ref) => null);
 
 class _RouterRefreshNotifier extends ChangeNotifier {
   void notify() => notifyListeners();
@@ -71,6 +80,40 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/story',
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => const TheirStoryScreen(),
+      ),
+      GoRoute(
+        path: '/residents/add',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const AddResidentHubScreen(),
+      ),
+      GoRoute(
+        path: '/residents/add/new',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const CreateResidentScreen(),
+      ),
+      GoRoute(
+        path: '/residents/add/find',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const FindResidentScreen(),
+      ),
+      GoRoute(
+        path: '/residents/:patientId/caregivers',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => FamilyCaregiversScreen(
+          patientId: state.pathParameters['patientId'] ?? '',
+        ),
+      ),
+      GoRoute(
+        path: '/notifications',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const NotificationsScreen(),
+      ),
+      GoRoute(
+        path: '/caregiver-requests/:requestId',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => CaregiverRequestReviewScreen(
+          requestId: state.pathParameters['requestId'] ?? '',
+        ),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
@@ -164,9 +207,20 @@ final routerProvider = Provider<GoRouter>((ref) {
           loc == '/signup/finalize';
 
       if (!isLoggedIn && !isAuthPath) {
+        // Preserve deep-link (/caregiver-requests/:id) or mid-flow (/residents/add/new) across login
+        if (loc.startsWith('/caregiver-requests/') ||
+            loc.startsWith('/residents/add')) {
+          ref.read(pendingReturnLocationProvider.notifier).state =
+              state.uri.toString();
+        }
         return '/';
       }
       if (isLoggedIn && isAuthPath) {
+        final pending = ref.read(pendingReturnLocationProvider);
+        if (pending != null && pending.isNotEmpty) {
+          ref.read(pendingReturnLocationProvider.notifier).state = null;
+          return pending;
+        }
         return '/portal';
       }
       return null;

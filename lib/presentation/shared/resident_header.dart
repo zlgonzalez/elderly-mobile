@@ -6,6 +6,7 @@ import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../auth/auth_provider.dart';
 import '../family_portal/resident_provider.dart';
+import '../notifications/notifications_provider.dart';
 import 'resident_switch_modal.dart';
 import 'server_settings_modal.dart';
 import 'middle_tab_selector.dart';
@@ -64,10 +65,14 @@ class ResidentHeader extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final resident = ref.watch(residentProvider);
+    final resident = ref.watch(activeResidentProvider);
+    final unreadCount = ref.watch(
+      notificationsProvider.select((s) => s.unreadCount),
+    );
     final devToolsEnabled = ref.watch(appConfigProvider).isDevToolsEnabled;
-    final contact =
-        resident.contacts.isNotEmpty ? resident.contacts.first : null;
+    final contact = (resident != null && resident.contacts.isNotEmpty)
+        ? resident.contacts.first
+        : null;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -120,6 +125,35 @@ class ResidentHeader extends ConsumerWidget {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Semantics(
+                      label: unreadCount > 0
+                          ? 'Notifications, $unreadCount unread'
+                          : 'Notifications',
+                      button: true,
+                      child: IconButton(
+                        key: const Key('header_notifications_button'),
+                        onPressed: () => context.push('/notifications'),
+                        tooltip: 'Notifications',
+                        icon: Badge(
+                          isLabelVisible: unreadCount > 0,
+                          label: Text('$unreadCount'),
+                          child: const Icon(
+                            Icons.notifications_outlined,
+                            size: 20,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        style: IconButton.styleFrom(
+                          backgroundColor: AppColors.surfaceVariant,
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.all(6),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
                     if (devToolsEnabled) ...[
                       IconButton(
                         key: const Key('header_settings_button'),
@@ -178,29 +212,30 @@ class ResidentHeader extends ConsumerWidget {
                         runSpacing: 4,
                         children: [
                           Text(
-                            resident.name,
+                            resident?.name ?? 'No resident selected',
                             style: const TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
                               color: AppColors.textPrimary,
                             ),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceContainerHigh,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              'Age ${resident.age}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.textSecondary,
+                          if (resident != null && resident.age > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceContainerHigh,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                'Age ${resident.age}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.textSecondary,
+                                ),
                               ),
                             ),
-                          ),
                         ],
                       ),
                       if (contact != null) ...[

@@ -425,6 +425,7 @@ class ApiClient {
   Future<dynamic> post(String endpoint,
       {dynamic body,
       Map<String, dynamic>? queryParameters,
+      Map<String, String>? extraHeaders,
       Duration? timeout}) async {
     final effectiveTimeout = timeout ?? requestTimeout;
     final uri = _buildUri(endpoint, queryParameters);
@@ -436,9 +437,14 @@ class ApiClient {
       method: 'POST',
       endpoint: endpoint,
       timeout: effectiveTimeout,
-      send: (headers) => _httpClient != null
-          ? _httpClient.post(uri, headers: headers, body: encodedBody)
-          : http.post(uri, headers: headers, body: encodedBody),
+      send: (headers) {
+        final merged = extraHeaders == null || extraHeaders.isEmpty
+            ? headers
+            : {...headers, ...extraHeaders};
+        return _httpClient != null
+            ? _httpClient.post(uri, headers: merged, body: encodedBody)
+            : http.post(uri, headers: merged, body: encodedBody);
+      },
     );
   }
 
@@ -477,18 +483,19 @@ class ApiClient {
   }
 
   Future<dynamic> delete(String endpoint,
-      {Map<String, dynamic>? queryParameters}) async {
+      {dynamic body, Map<String, dynamic>? queryParameters}) async {
     final uri = _buildUri(endpoint, queryParameters);
     if (kDebugMode) {
       debugPrint('[ApiClient] DELETE $uri');
     }
+    final encodedBody = body != null ? jsonEncode(body) : null;
     return _executeWithAuthRetry(
       method: 'DELETE',
       endpoint: endpoint,
       timeout: requestTimeout,
       send: (headers) => _httpClient != null
-          ? _httpClient.delete(uri, headers: headers)
-          : http.delete(uri, headers: headers),
+          ? _httpClient.delete(uri, headers: headers, body: encodedBody)
+          : http.delete(uri, headers: headers, body: encodedBody),
     );
   }
 
@@ -505,17 +512,27 @@ class ApiClient {
         final decoded = jsonDecode(response.body);
         if (decoded is Map<String, dynamic>) {
           decodedBody = decoded;
-          message = decoded['error'] ?? decoded['message'] ?? response.body;
+          message = decoded['error']?.toString() ??
+              decoded['message']?.toString() ??
+              response.body;
         }
       } catch (_) {
         message = response.body.isNotEmpty
             ? response.body
             : 'HTTP ${response.statusCode}';
       }
+      int? retryAfter;
+      final headerRetry = response.headers['retry-after'];
+      if (headerRetry != null) {
+        retryAfter = int.tryParse(headerRetry.trim());
+      }
+      retryAfter ??= (decodedBody?['retry_after_seconds'] as num?)?.toInt();
+
       throw ApiException(
         statusCode: response.statusCode,
         message: message,
         body: decodedBody,
+        retryAfterSeconds: retryAfter,
       );
     }
   }
@@ -525,6 +542,7 @@ class ApiException implements Exception {
   final int statusCode;
   final String message;
   final Map<String, dynamic>? body;
+  final int? retryAfterSeconds;
   final bool isNetworkError;
   final bool isTimeout;
 
@@ -532,9 +550,20 @@ class ApiException implements Exception {
     required this.statusCode,
     required this.message,
     this.body,
+    this.retryAfterSeconds,
     this.isNetworkError = false,
     this.isTimeout = false,
   });
+
+  String? get code => body?['code']?.toString();
+
+  Map<String, String> get fields {
+    final raw = body?['fields'];
+    if (raw is Map) {
+      return raw.map((k, v) => MapEntry(k.toString(), v.toString()));
+    }
+    return const {};
+  }
 
   @override
   String toString() => 'ApiException: $statusCode ($message)';
