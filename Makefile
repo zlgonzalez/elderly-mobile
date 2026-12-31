@@ -17,9 +17,9 @@ SYMBOLS_DIR ?= build/symbols
 # Resolve flavor-appropriate HTTPS API URL unless API_URL is explicitly overridden
 ifeq ($(strip $(API_URL)),)
   ifeq ($(FLAVOR),uat)
-    RELEASE_API_URL := https://uat-api.kubocare.app/api/v1
+    RELEASE_API_URL := https://uat-api.kubonorth.com/api/v1
   else
-    RELEASE_API_URL := https://api.kubocare.app/api/v1
+    RELEASE_API_URL := https://api.kubonorth.com/api/v1
   endif
 else
   RELEASE_API_URL := $(API_URL)

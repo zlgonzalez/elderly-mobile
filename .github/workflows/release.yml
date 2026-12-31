@@ -105,12 +105,12 @@ jobs:
           UAT_TELEMETRY_PRIVACY_SALT: ${{ secrets.UAT_TELEMETRY_PRIVACY_SALT }}
         run: |
           if [ "$FLAVOR" = "uat" ]; then
-            API_URL="${UAT_API_BASE_URL:-https://uat-api.kubocare.app/api/v1}"
+            API_URL="${UAT_API_BASE_URL:-https://uat-api.kubonorth.com/api/v1}"
             TELEMETRY_URL="$UAT_TELEMETRY_INGESTION_URL"
             TELEMETRY_KEY="$UAT_TELEMETRY_APP_KEY"
             TELEMETRY_SALT="$UAT_TELEMETRY_PRIVACY_SALT"
           else
-            API_URL="${PROD_API_BASE_URL:-https://api.kubocare.app/api/v1}"
+            API_URL="${PROD_API_BASE_URL:-https://api.kubonorth.com/api/v1}"
             TELEMETRY_URL="$PROD_TELEMETRY_INGESTION_URL"
             TELEMETRY_KEY="$PROD_TELEMETRY_APP_KEY"
             TELEMETRY_SALT="$PROD_TELEMETRY_PRIVACY_SALT"
@@ -223,12 +223,12 @@ jobs:
           UAT_TELEMETRY_PRIVACY_SALT: ${{ secrets.UAT_TELEMETRY_PRIVACY_SALT }}
         run: |
           if [ "$FLAVOR" = "uat" ]; then
-            API_URL="${UAT_API_BASE_URL:-https://uat-api.kubocare.app/api/v1}"
+            API_URL="${UAT_API_BASE_URL:-https://uat-api.kubonorth.com/api/v1}"
             TELEMETRY_URL="$UAT_TELEMETRY_INGESTION_URL"
             TELEMETRY_KEY="$UAT_TELEMETRY_APP_KEY"
             TELEMETRY_SALT="$UAT_TELEMETRY_PRIVACY_SALT"
           else
-            API_URL="${PROD_API_BASE_URL:-https://api.kubocare.app/api/v1}"
+            API_URL="${PROD_API_BASE_URL:-https://api.kubonorth.com/api/v1}"
             TELEMETRY_URL="$PROD_TELEMETRY_INGESTION_URL"
             TELEMETRY_KEY="$PROD_TELEMETRY_APP_KEY"
             TELEMETRY_SALT="$PROD_TELEMETRY_PRIVACY_SALT"
