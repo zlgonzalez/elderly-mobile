@@ -206,9 +206,9 @@ class AppConfig {
       case AppEnvironment.local:
         return defaultLocalHostUrl();
       case AppEnvironment.uat:
-        return 'https://uat-api.kubocare.app/api/v1';
+        return 'https://uat-api.kubonorth.com/api/v1';
       case AppEnvironment.production:
-        return 'https://api.kubocare.app/api/v1';
+        return 'https://api.kubonorth.com/api/v1';
     }
   }
 

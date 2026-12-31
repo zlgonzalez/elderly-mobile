@@ -200,3 +200,16 @@
 - **Given** a caregiver on `/residents/add/new` who enters first name, last name, and date of birth, **When** they save (retrying once on transient failure), **Then** the same `Idempotency-Key` prevents duplicates, the resident becomes active, and "Generate their first 7-day regimen" is offered.
 - **Given** a caregiver requesting access to an existing non-demo resident via `/residents/add/find`, **When** submitted, **Then** the resident appears only under "Waiting for approval" in the switcher with zero clinical data; when an approved family member opens `/caregiver-requests/:id` and approves, the resident moves into the caregiver's selectable list on refresh; if the family member later removes that caregiver via `/residents/:id/caregivers`, the resident disappears and active regimen polling stops.
 - **Given** a caregiver on `/residents/add` who taps "Add" on a demo resident, **When** the call completes, **Then** the demo resident is immediately selected with no approval step and appears as "Added" in the demo list.
+
+---
+
+## 12. Domain 11: Production Domain Wiring & Deep-Link Alignment (`kubonorth.com`)
+
+### Requirements
+
+- **FR-049 (Production & UAT API Domain Defaults):** `AppConfig`, `Makefile`, and `.github/workflows/release.yml` MUST default production builds to `https://api.kubonorth.com/api/v1` and UAT builds to `https://uat-api.kubonorth.com/api/v1` over HTTPS.
+- **FR-050 (Verified Mobile Deep Links on `app.kubonorth.com`):** Android `AndroidManifest.xml` MUST declare verified HTTPS App Links (`android:autoVerify="true"`) for `https://app.kubonorth.com` (`/signup/finalize` and `/caregiver-requests`), and iOS `Runner.entitlements` MUST be linked via `CODE_SIGN_ENTITLEMENTS` in `project.pbxproj` with `applinks:app.kubonorth.com`.
+
+### Acceptance Scenarios
+
+- **Given** `AppConfig.resolveDefaultBaseUrl(AppEnvironment.production)` and `AppEnvironment.uat`, **When** evaluated, **Then** they return `https://api.kubonorth.com/api/v1` and `https://uat-api.kubonorth.com/api/v1` respectively.

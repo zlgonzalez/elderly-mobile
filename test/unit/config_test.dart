@@ -37,14 +37,35 @@ void main() {
       );
 
       final updated = initial.copyWith(
-        apiBaseUrl: 'https://api.kubocare.com/api/v1',
+        apiBaseUrl: 'https://api.kubonorth.com/api/v1',
         useMockData: false,
         environment: AppEnvironment.production,
       );
 
-      expect(updated.apiBaseUrl, equals('https://api.kubocare.com/api/v1'));
+      expect(updated.apiBaseUrl, equals('https://api.kubonorth.com/api/v1'));
       expect(updated.useMockData, isFalse);
       expect(updated.environment, equals(AppEnvironment.production));
+    });
+
+    test('Production and UAT environment presets resolve to kubonorth.com', () {
+      expect(
+        AppConfig.resolveDefaultBaseUrl(AppEnvironment.production),
+        equals('https://api.kubonorth.com/api/v1'),
+      );
+      expect(
+        AppConfig.resolveDefaultBaseUrl(AppEnvironment.uat),
+        equals('https://uat-api.kubonorth.com/api/v1'),
+      );
+      final deepLink = Uri.parse(
+        'https://app.kubonorth.com/caregiver-requests/req-123',
+      );
+      expect(deepLink.host, equals('app.kubonorth.com'));
+      expect(deepLink.path, equals('/caregiver-requests/req-123'));
+      final finalizeLink = Uri.parse(
+        'https://app.kubonorth.com/signup/finalize?email=caregiver%40kubonorth.com',
+      );
+      expect(finalizeLink.path, equals('/signup/finalize'));
+      expect(finalizeLink.queryParameters['email'], equals('caregiver@kubonorth.com'));
     });
 
     test('AppEnvironment fromString resolves known environments', () {
