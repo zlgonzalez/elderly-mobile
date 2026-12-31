@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
+import '../../domain/entities/memory_item.dart';
 import '../../domain/entities/user_profile.dart';
 import '../auth/auth_provider.dart';
+import '../memory_box/memory_box_provider.dart';
 import '../notifications/notifications_provider.dart';
 import '../shared/no_residents_empty_state.dart';
 import '../shared/resident_header.dart';
@@ -33,6 +35,12 @@ class FamilyPortalScreen extends ConsumerWidget {
     final pendingFamilyNotices = ref.watch(
       notificationsProvider.select((s) => s.pendingFamilyAccessRequests),
     );
+    final memoryState = ref.watch(memoryBoxProvider);
+    final MemoryItem? latestMemory = memoryState.memories.isEmpty
+        ? null
+        : memoryState.memories.reduce(
+            (a, b) => b.date.isAfter(a.date) ? b : a,
+          );
 
     if (resident == null) {
       return Scaffold(
@@ -66,6 +74,7 @@ class FamilyPortalScreen extends ConsumerWidget {
                 onRefresh: () async {
                   await ref.read(residentRosterProvider.notifier).refresh();
                   await ref.read(notificationsProvider.notifier).refresh();
+                  await ref.read(memoryBoxProvider.notifier).loadMemories();
                 },
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -384,46 +393,114 @@ class FamilyPortalScreen extends ConsumerWidget {
                             ],
                           ),
                           const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Container(
-                                width: 56,
-                                height: 56,
-                                decoration: BoxDecoration(
-                                  color: AppColors.primaryLight,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: const Icon(
-                                  Icons.photo_library,
-                                  color: AppColors.primary,
-                                  size: 28,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              const Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Wedding Day 1965',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 15,
-                                      ),
+                          if (memoryState.isLoading && latestMemory == null)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppColors.primary,
                                     ),
-                                    SizedBox(height: 2),
-                                    Text(
-                                      'June 11, 1965 · Shared by Sarah',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.textSecondary,
-                                      ),
+                                  ),
+                                  SizedBox(width: 12),
+                                  Text(
+                                    'Loading latest memory...',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: AppColors.textSecondary,
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
+                            )
+                          else if (latestMemory == null)
+                            Row(
+                              children: [
+                                Container(
+                                  width: 56,
+                                  height: 56,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceVariant,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: const Icon(
+                                    Icons.photo_library_outlined,
+                                    color: AppColors.textSecondary,
+                                    size: 26,
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                const Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'No memories shared yet',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                      SizedBox(height: 2),
+                                      Text(
+                                        'Add photos, stories, or letters in Memory Box.',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            )
+                          else
+                            Row(
+                              children: [
+                                Container(
+                                  width: 56,
+                                  height: 56,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primaryLight,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(
+                                    _memoryFormatIcon(latestMemory.format),
+                                    color: AppColors.primary,
+                                    size: 28,
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        latestMemory.title,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        _formatMemorySubtitle(latestMemory),
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                         ],
                       ),
                     ),
@@ -440,5 +517,42 @@ class FamilyPortalScreen extends ConsumerWidget {
         contextScreen: 'Family Portal',
       ),
     );
+  }
+
+  static IconData _memoryFormatIcon(MemoryFormat format) {
+    switch (format) {
+      case MemoryFormat.photo:
+        return Icons.photo_library;
+      case MemoryFormat.story:
+        return Icons.auto_stories;
+      case MemoryFormat.letter:
+        return Icons.mail_outline;
+      case MemoryFormat.video:
+        return Icons.videocam;
+    }
+  }
+
+  static String _formatMemorySubtitle(MemoryItem memory) {
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+    final dateStr =
+        '${months[memory.date.month - 1]} ${memory.date.day}, ${memory.date.year}';
+    final sharedBy = memory.sharedBy.trim();
+    if (sharedBy.isEmpty) {
+      return dateStr;
+    }
+    return '$dateStr · Shared by $sharedBy';
   }
 }

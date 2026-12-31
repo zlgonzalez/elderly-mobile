@@ -48,12 +48,13 @@
 - **FR-009 (Active Resident Switching):** Authenticated users MUST be able to switch between available resident profiles (including demo profiles Margaret, Robert, and Dorothy in mock mode) and have all care, clinical, mood, memory, and activity views update to the selected resident.
 - **FR-010 (Demo State Reset):** Users MUST be able to reset demo data from the resident switcher, restoring default tasks, memories, vitals, meals, moods, and resident attributes.
 - **FR-011 (Their Story Life Portrait):** Users MUST be able to open a dedicated full-screen Their Story view displaying the active resident's biography, personal quote, education, interests, life milestones timeline, medical conditions, allergies, and emergency/family contacts.
-- **FR-012 (Family Portal Overview & Wellbeing Alerts):** The Family Portal MUST present the resident header, a wellbeing alert banner, and at-a-glance care/activity summary cards. `[NEEDS CLARIFICATION: the Family Portal wellbeing alert banner currently renders static lunch-intake copy and a navigation snackbar rather than dynamically binding to live abnormal vitals or low-intake meal state]`
+- **FR-012 (Family Portal Overview, Latest Memory & Wellbeing Alerts):** The Family Portal MUST present the resident header, a wellbeing alert banner, at-a-glance care/activity summary cards, and a **Latest Memory** card bound dynamically to the active resident's newest memory (rendering a loading or `"No memories shared yet"` empty state when the resident has no memories rather than hard-coded demo text). `[NEEDS CLARIFICATION: the Family Portal wellbeing alert banner currently renders static lunch-intake copy and a navigation snackbar rather than dynamically binding to live abnormal vitals or low-intake meal state]`
 - **FR-013 (Responsive Shell Navigation):** The application MUST provide 6 primary care destinations (Family Portal, Memory Box, Mood Journal, Care Tasks, Health & Vitals, Activity Guide), adapting between a persistent sidebar on wide viewports and bottom navigation on compact viewports, while preserving tab state across switches.
 
 ### Acceptance Scenarios
 
 - **Given** an authenticated user is viewing Margaret's Family Portal, **When** they switch to Robert via the Resident Switcher, **Then** the active resident context updates to Robert across all six primary tabs.
+- **Given** an authenticated user views the Family Portal for a resident whose memories do not include `"Wedding Day 1965"` (or who has no memories yet), **When** the Latest Memory card renders, **Then** it displays that resident's actual newest memory (or `"No memories shared yet"`) and never displays hard-coded `"Wedding Day 1965"`.
 - **Given** an authenticated user taps Their Story, **When** the screen opens, **Then** the resident's biography, milestones, interests, conditions, and allergies are displayed.
 
 ---
