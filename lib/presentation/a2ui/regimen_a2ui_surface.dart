@@ -4,9 +4,11 @@ import 'package:a2ui_flutter/basic_catalog.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_colors.dart';
 import '../../domain/entities/care_task.dart';
 import '../../domain/entities/regimen_plan.dart';
 import 'kubo_regimen_catalog.dart';
+import 'step_text_formatter.dart';
 
 /// Translates Kubo domain models ([RegimenPlan], [CareTask]) into A2UI v1.0
 /// message payloads targeting [kuboRegimenCatalogId].
@@ -194,6 +196,7 @@ class RegimenA2uiSurface extends StatefulWidget {
   final String contentKey;
   final List<Map<String, Object?>> messages;
   final void Function(A2uiRendererAction action)? onAction;
+  final WidgetBuilder? fallbackBuilder;
 
   const RegimenA2uiSurface({
     super.key,
@@ -201,6 +204,7 @@ class RegimenA2uiSurface extends StatefulWidget {
     required this.contentKey,
     required this.messages,
     this.onAction,
+    this.fallbackBuilder,
   });
 
   factory RegimenA2uiSurface.forPlan({
@@ -239,6 +243,7 @@ class RegimenA2uiSurface extends StatefulWidget {
         showActions: showActions,
       ),
       onAction: onAction,
+      fallbackBuilder: (_) => _TaskDetailFallbackCard(task: task),
     );
   }
 
@@ -296,8 +301,154 @@ class _RegimenA2uiSurfaceState extends State<RegimenA2uiSurface> {
   Widget build(BuildContext context) {
     final surface = _surface;
     if (surface == null) {
-      return const SizedBox.shrink();
+      return widget.fallbackBuilder?.call(context) ?? const SizedBox.shrink();
     }
     return A2uiSurface(surface: surface);
+  }
+}
+
+class _TaskDetailFallbackCard extends StatelessWidget {
+  final CareTask task;
+
+  const _TaskDetailFallbackCard({required this.task});
+
+  @override
+  Widget build(BuildContext context) {
+    final parsedSteps =
+        task.steps.map(parseFacilitationStep).toList(growable: false);
+    return Container(
+      key: const Key('task_detail_fallback_card'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            task.title,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          if (task.description.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              task.description,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+          if (task.materialsTraySetup?.trim().isNotEmpty ?? false) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Tray setup: ${task.materialsTraySetup!.trim()}',
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ],
+          if (task.materials.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text(
+              'Tray & Materials',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            ...task.materials.map(
+              (m) => Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  '• $m',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (parsedSteps.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text(
+              'Facilitation Steps',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            ...parsedSteps.asMap().entries.map(
+                  (e) => Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      '${e.key + 1}. ${e.value.cleanedText}',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        height: 1.35,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+          ],
+          if (task.scriptPrompt?.trim().isNotEmpty ?? false) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Prompt: "${task.scriptPrompt!.trim()}"',
+              style: const TextStyle(
+                fontSize: 13,
+                fontStyle: FontStyle.italic,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ],
+          if (task.dignityTip?.trim().isNotEmpty ?? false) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Dignity tip: ${task.dignityTip!.trim()}',
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ],
+          if (task.safetyComfort?.trim().isNotEmpty ?? false) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Safety & comfort: ${task.safetyComfort!.trim()}',
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ],
+          if (task.historicalConnection?.trim().isNotEmpty ?? false) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Memory link: ${task.historicalConnection!.trim()}',
+              style: const TextStyle(
+                fontSize: 13,
+                fontStyle: FontStyle.italic,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }

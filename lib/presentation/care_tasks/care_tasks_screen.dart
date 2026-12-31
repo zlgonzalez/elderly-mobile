@@ -386,10 +386,15 @@ class CareTasksScreen extends ConsumerWidget {
     final isSkipped = task.status == TaskStatus.skipped;
     final hasRichMontessori = task.materials.isNotEmpty ||
         task.steps.isNotEmpty ||
-        (task.historicalConnection?.isNotEmpty ?? false);
+        (task.materialsTraySetup?.trim().isNotEmpty ?? false) ||
+        (task.scriptPrompt?.trim().isNotEmpty ?? false) ||
+        (task.dignityTip?.trim().isNotEmpty ?? false) ||
+        (task.safetyComfort?.trim().isNotEmpty ?? false) ||
+        (task.historicalConnection?.trim().isNotEmpty ?? false);
 
     return Card(
       elevation: 0,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
@@ -399,9 +404,7 @@ class CareTasksScreen extends ConsumerWidget {
       color: isCompleted ? AppColors.surfaceContainerLow : AppColors.surface,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: hasRichMontessori
-            ? () => _openTaskDetailSheet(context, ref, task)
-            : null,
+        onTap: () => _openTaskDetailSheet(context, ref, task),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -488,6 +491,12 @@ class CareTasksScreen extends ConsumerWidget {
                         color: _categoryText(task.category),
                       ),
                     ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(
+                    Icons.chevron_right,
+                    size: 18,
+                    color: AppColors.textSecondary,
                   ),
                 ],
               ),
@@ -614,6 +623,16 @@ class CareTasksScreen extends ConsumerWidget {
                             horizontal: 14, vertical: 8),
                       ),
                       child: const Text('Skip'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () =>
+                          _openTaskDetailSheet(context, ref, task),
+                      icon: const Icon(Icons.menu_book_outlined, size: 16),
+                      label: const Text('Details'),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                      ),
                     ),
                   ],
                 ),
