@@ -23,13 +23,21 @@ class _ActivityCardState extends ConsumerState<ActivityCard> {
     final resident = ref.read(residentProvider);
     final now = DateTime.now();
 
+    final description = widget.activity.summary.trim().isNotEmpty
+        ? widget.activity.summary.trim()
+        : (widget.activity.steps.isNotEmpty ? widget.activity.steps.first : '');
+    final historicalConnection =
+        (widget.activity.historicalConnection?.trim().isNotEmpty ?? false)
+            ? widget.activity.historicalConnection!.trim()
+            : (widget.activity.whyItMatters.trim().isNotEmpty
+                ? widget.activity.whyItMatters.trim()
+                : null);
+
     final task = CareTask(
       id: 'task_${DateTime.now().millisecondsSinceEpoch}',
       residentId: resident.id,
       title: widget.activity.title,
-      description: widget.activity.steps.isNotEmpty
-          ? widget.activity.steps.first
-          : widget.activity.summary,
+      description: description,
       time: '${now.hour.toString().padLeft(2, '0')}:30',
       category: _mapCategoryToTaskCategory(widget.activity.category),
       status: TaskStatus.pending,
@@ -38,7 +46,7 @@ class _ActivityCardState extends ConsumerState<ActivityCard> {
       steps: widget.activity.steps,
       scriptPrompt: widget.activity.scriptPrompt,
       dignityTip: widget.activity.dignityTip,
-      historicalConnection: widget.activity.historicalConnection,
+      historicalConnection: historicalConnection,
       safetyComfort: widget.activity.safetyComfort,
       montessoriDomain: widget.activity.category.label,
     );

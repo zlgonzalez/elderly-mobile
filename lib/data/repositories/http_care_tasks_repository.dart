@@ -168,13 +168,54 @@ class HttpCareTasksRepository implements CareTasksRepository {
         'description': task.description,
         'montessori_area': area,
         'goal': task.completionNote ?? task.description,
+        if (task.montessoriDomain != null &&
+            task.montessoriDomain!.trim().isNotEmpty)
+          'montessori_domain': task.montessoriDomain!.trim(),
+        if (task.materials.isNotEmpty) 'materials': task.materials,
+        if (task.materialsTraySetup != null &&
+            task.materialsTraySetup!.trim().isNotEmpty)
+          'materials_tray_setup': task.materialsTraySetup!.trim(),
+        if (task.steps.isNotEmpty) 'steps': task.steps,
+        if (task.scriptPrompt != null && task.scriptPrompt!.trim().isNotEmpty)
+          'script_prompt': task.scriptPrompt!.trim(),
+        if (task.dignityTip != null && task.dignityTip!.trim().isNotEmpty)
+          'dignity_tip': task.dignityTip!.trim(),
+        if (task.historicalConnection != null &&
+            task.historicalConnection!.trim().isNotEmpty)
+          'historical_connection': task.historicalConnection!.trim(),
+        if (task.safetyComfort != null &&
+            task.safetyComfort!.trim().isNotEmpty)
+          'safety_comfort': task.safetyComfort!.trim(),
       },
     );
     if (res is Map<String, dynamic>) {
-      return _mapActivityItemToTask(res, fixtureId).copyWith(
+      final mapped = _mapActivityItemToTask(res, fixtureId);
+      return mapped.copyWith(
         time: task.time,
         category: task.category,
         generationSource: 'manual',
+        materials: mapped.materials.isNotEmpty ? mapped.materials : task.materials,
+        materialsTraySetup:
+            (mapped.materialsTraySetup?.trim().isNotEmpty ?? false)
+                ? mapped.materialsTraySetup
+                : task.materialsTraySetup,
+        steps: mapped.steps.isNotEmpty ? mapped.steps : task.steps,
+        scriptPrompt: (mapped.scriptPrompt?.trim().isNotEmpty ?? false)
+            ? mapped.scriptPrompt
+            : task.scriptPrompt,
+        dignityTip: (mapped.dignityTip?.trim().isNotEmpty ?? false)
+            ? mapped.dignityTip
+            : task.dignityTip,
+        historicalConnection:
+            (mapped.historicalConnection?.trim().isNotEmpty ?? false)
+                ? mapped.historicalConnection
+                : task.historicalConnection,
+        safetyComfort: (mapped.safetyComfort?.trim().isNotEmpty ?? false)
+            ? mapped.safetyComfort
+            : task.safetyComfort,
+        montessoriDomain: (mapped.montessoriDomain?.trim().isNotEmpty ?? false)
+            ? mapped.montessoriDomain
+            : task.montessoriDomain,
       );
     }
     throw const ApiException(
