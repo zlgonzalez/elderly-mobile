@@ -362,6 +362,99 @@ void main() {
 
     expect(find.text('Use Clinical Baseline Schedule'), findsNothing);
   });
+
+  testWidgets(
+      'CareTasksScreen opens Activity Facilitation Guide for scheduled AI regimen tasks and tasks without materials/steps',
+      (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final repo = MockCareTasksRepository();
+    repo.setTasks('res_margaret', const [
+      CareTask(
+        id: 'ai_task_1',
+        residentId: 'res_margaret',
+        planId: 'plan_ai_1',
+        dayNumber: 1,
+        title: 'Sensory Texture Sorting',
+        description: 'Sensorial work tailored for the resident',
+        time: '10:00 AM',
+        category: TaskCategory.physical,
+        status: TaskStatus.pending,
+        montessoriDomain: 'Sensorial',
+        materials: [
+          '12x16 in rimmed birch wooden tray',
+          '6 paired contrasting fabric swatches',
+        ],
+        steps: [
+          '1. Prepare Tray & Swatches: Lay 3 anchor swatches on the left.',
+          '2. Invite Choice: Ask which texture they want to explore first.',
+        ],
+        dignityTip: 'Self-correcting Montessori tray setup with non-skid base',
+        historicalConnection: 'Connects to sewing and woodworking memories',
+        generationSource: 'kubo_agent',
+      ),
+      CareTask(
+        id: 'tray_only_task',
+        residentId: 'res_margaret',
+        planId: 'plan_ai_1',
+        dayNumber: 1,
+        title: 'Gentle Morning Stretch',
+        description: 'Seated shoulder and wrist mobility routine.',
+        time: '11:30 AM',
+        category: TaskCategory.physical,
+        status: TaskStatus.completed,
+        materialsTraySetup: 'Clear chair arms and place warm towel nearby',
+        dignityTip: 'Move at the resident pace without rushing',
+        generationSource: 'kubo_agent',
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      createPlatformTestWidget(
+        overrides: [
+          careTasksRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: const CareTasksScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. Open AI task details via explicit Details button
+    expect(find.text('Sensory Texture Sorting'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Details').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Activity Facilitation Guide'), findsOneWidget);
+    expect(find.byKey(const Key('a2ui_activity_detail_card')), findsOneWidget);
+    expect(find.text('12x16 in rimmed birch wooden tray'), findsOneWidget);
+    expect(find.text('Prepare Tray & Swatches'), findsOneWidget);
+    expect(find.text('Mark Completed'), findsOneWidget);
+
+    // Close guide
+    await tester.tap(find.byTooltip('Close guide'));
+    await tester.pumpAndSettle();
+    expect(find.text('Activity Facilitation Guide'), findsNothing);
+
+    // 2. Open task that has empty materials/steps/historicalConnection via card tap
+    await tester.tap(find.text('Gentle Morning Stretch'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Activity Facilitation Guide'), findsOneWidget);
+    expect(find.byKey(const Key('a2ui_activity_detail_card')), findsOneWidget);
+    expect(
+      find.text('Tray setup: Clear chair arms and place warm towel nearby'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Dignity tip: Move at the resident pace without rushing'),
+      findsOneWidget,
+    );
+  });
 }
 
 class _LowScorePreviewRepository extends MockCareTasksRepository {
