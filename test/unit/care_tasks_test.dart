@@ -508,6 +508,83 @@ void main() {
       expect(container.read(careTasksProvider).activePreviewPlan?.id, updated.plan!.id);
     });
   });
+
+  group('HttpCareTasksRepository createTask Montessori metadata', () {
+    test('serializes and preserves all Guide tab Montessori facilitation fields', () async {
+      Map<String, dynamic>? capturedBody;
+      final mockClient = MockClient((req) async {
+        expect(req.method, 'POST');
+        expect(req.url.path, '/api/v1/activities/items');
+        capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'id': '11111111-1111-1111-1111-111111111111',
+            'title': capturedBody!['title'],
+            'description': capturedBody!['description'],
+            'montessori_area': capturedBody!['montessori_area'],
+            'montessori_domain': capturedBody!['montessori_domain'],
+            'materials': capturedBody!['materials'],
+            'materials_tray_setup': capturedBody!['materials_tray_setup'],
+            'steps': capturedBody!['steps'],
+            'script_prompt': capturedBody!['script_prompt'],
+            'dignity_tip': capturedBody!['dignity_tip'],
+            'historical_connection': capturedBody!['historical_connection'],
+            'safety_comfort': capturedBody!['safety_comfort'],
+            'status': 'pending',
+          }),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final apiClient = ApiClient(
+        baseUrl: 'http://localhost:8080/api/v1',
+        httpClient: mockClient,
+      );
+      final repo = HttpCareTasksRepository(apiClient: apiClient);
+
+      const input = CareTask(
+        id: 'local_1',
+        residentId: 'res_margaret',
+        title: 'Arranging Cut Garden Flowers',
+        description: 'Arrange fresh seasonal stems in a wide-mouth vase.',
+        time: '10:30 AM',
+        category: TaskCategory.purposeful,
+        montessoriDomain: 'Practical Life',
+        materials: ['Wide-mouth ceramic vase', '6 pre-trimmed flower stems'],
+        materialsTraySetup: 'Place vase on left and trimmed stems on right',
+        steps: [
+          '1. Prepare Tray: Place vase on non-skid mat.',
+          '2. Invite Arrangement: Offer two flower stems to begin.',
+        ],
+        scriptPrompt: 'Which blooms would you like to place first?',
+        dignityTip: 'Honor their aesthetic choices without rearranging.',
+        historicalConnection: 'Connects to decades of backyard gardening.',
+        safetyComfort: 'Remove thorns and use unbreakable stable vase.',
+      );
+
+      final created = await repo.createTask('res_margaret', input);
+
+      expect(capturedBody, isNotNull);
+      expect(capturedBody!['montessori_domain'], 'Practical Life');
+      expect(capturedBody!['materials'], input.materials);
+      expect(capturedBody!['materials_tray_setup'], input.materialsTraySetup);
+      expect(capturedBody!['steps'], input.steps);
+      expect(capturedBody!['script_prompt'], input.scriptPrompt);
+      expect(capturedBody!['dignity_tip'], input.dignityTip);
+      expect(capturedBody!['historical_connection'], input.historicalConnection);
+      expect(capturedBody!['safety_comfort'], input.safetyComfort);
+
+      expect(created.materials, input.materials);
+      expect(created.materialsTraySetup, input.materialsTraySetup);
+      expect(created.steps, input.steps);
+      expect(created.scriptPrompt, input.scriptPrompt);
+      expect(created.dignityTip, input.dignityTip);
+      expect(created.historicalConnection, input.historicalConnection);
+      expect(created.safetyComfort, input.safetyComfort);
+      expect(created.montessoriDomain, 'Practical Life');
+    });
+  });
 }
 
 class _NullActiveFallbackMockRepo extends MockCareTasksRepository {

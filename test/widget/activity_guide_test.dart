@@ -119,5 +119,9 @@ void main() {
         .lastWhere((t) => t.title == 'Folding Warm Linens & Towels');
     expect(scheduled.materials, isNotEmpty);
     expect(scheduled.steps, isNotEmpty);
+    expect(scheduled.dignityTip, isNotNull);
+    expect(scheduled.historicalConnection, isNotNull);
+    expect(scheduled.historicalConnection, isNotEmpty);
+    expect(scheduled.description, isNot(equals(scheduled.steps.first)));
   });
 }
