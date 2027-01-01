@@ -49,5 +49,4 @@ app.*.map.json
 .codegraph/
 .agent/*
 .agents/*
-.specify/extensions/.cache/
 .review-reports/
