@@ -16,7 +16,7 @@ class HttpHealthVitalsRepository implements HealthVitalsRepository {
   @override
   Future<List<VitalSign>> getVitals(String residentId) async {
     final fixtureId = ResidentFixtures.toFixtureId(residentId);
-    final patientUuid = ResidentFixtures.toBackendUuid(residentId);
+    final patientUuid = Uri.encodeComponent(ResidentFixtures.toBackendUuid(residentId));
     final res = await _apiClient.get('/assessments/patient/$patientUuid');
     if (res is List) {
       final parsed = <VitalSign>[];

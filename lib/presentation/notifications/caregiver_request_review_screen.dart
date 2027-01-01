@@ -27,7 +27,21 @@ class _CaregiverRequestReviewScreenState
   FamilyDecisionSummary? _decision;
   String? _statusMessage;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final notifs = ref.read(notificationsProvider).items;
+      final hasMatch = notifs.any((n) => n.requestId == widget.requestId);
+      if (!hasMatch) {
+        ref.read(notificationsProvider.notifier).refresh();
+      }
+    });
+  }
+
   Future<void> _approve() async {
+    if (_submitting) return;
     setState(() {
       _submitting = true;
       _statusMessage = null;
@@ -48,44 +62,12 @@ class _CaregiverRequestReviewScreenState
   }
 
   Future<void> _decline() async {
-    final reasonCtrl = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    if (_submitting) return;
+    final reason = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Decline access request?'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'The caregiver will not gain any access. You can optionally share a short reason.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: reasonCtrl,
-              maxLength: 280,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'Reason (optional)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Decline'),
-          ),
-        ],
-      ),
+      builder: (_) => const _DeclineReasonDialog(),
     );
-    final reason = reasonCtrl.text.trim();
-    reasonCtrl.dispose();
-    if (confirmed != true) return;
+    if (reason == null || !mounted) return;
 
     setState(() {
       _submitting = true;
@@ -188,6 +170,26 @@ class _CaregiverRequestReviewScreenState
                       ),
                       child: Text(_statusMessage!),
                     ),
+                  ] else if (matchingNotif != null && matchingNotif.isResolved) ...[
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceVariant,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Text(
+                        'This caregiver access request has already been decided.',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      height: 48,
+                      child: FilledButton(
+                        onPressed: () => context.go('/portal'),
+                        child: const Text('Back to dashboard'),
+                      ),
+                    ),
                   ] else if (!isFamily) ...[
                     const Text(
                       'Only an approved family member of this resident can approve or decline this request.',
@@ -235,6 +237,58 @@ class _CaregiverRequestReviewScreenState
           ),
         ),
       ),
+    );
+  }
+}
+
+class _DeclineReasonDialog extends StatefulWidget {
+  const _DeclineReasonDialog();
+
+  @override
+  State<_DeclineReasonDialog> createState() => _DeclineReasonDialogState();
+}
+
+class _DeclineReasonDialogState extends State<_DeclineReasonDialog> {
+  final _reasonCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _reasonCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Decline access request?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'The caregiver will not gain any access. You can optionally share a short reason.',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _reasonCtrl,
+            maxLength: 280,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Reason (optional)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_reasonCtrl.text.trim()),
+          child: const Text('Decline'),
+        ),
+      ],
     );
   }
 }

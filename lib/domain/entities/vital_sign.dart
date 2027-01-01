@@ -86,7 +86,7 @@ class VitalSign {
   factory VitalSign.fromJson(Map<String, dynamic> json) {
     return VitalSign(
       id: json['id'] as String,
-      residentId: json['residentId'] as String? ?? 'res_margaret',
+      residentId: json['residentId'] as String? ?? '',
       timestamp: json['timestamp'] != null
           ? DateTime.parse(json['timestamp'] as String)
           : DateTime.now(),

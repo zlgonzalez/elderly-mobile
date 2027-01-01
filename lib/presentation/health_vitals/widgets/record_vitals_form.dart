@@ -74,33 +74,13 @@ class _RecordVitalsFormState extends ConsumerState<RecordVitalsForm> {
       return;
     }
 
-    switch (fixtureId) {
-      case 'res_robert':
-        _bpController.text = '130/85';
-        _hrController.text = '68';
-        _tempController.text = '98.4';
-        _weightController.text = '162';
-        _mobilityLevel = 'Assisted Walk';
-        _painLevel = 1.0;
-        break;
-      case 'res_dorothy':
-        _bpController.text = '118/75';
-        _hrController.text = '74';
-        _tempController.text = '98.2';
-        _weightController.text = '125';
-        _mobilityLevel = 'Independent';
-        _painLevel = 0.0;
-        break;
-      case 'res_margaret':
-      default:
-        _bpController.text = '120/80';
-        _hrController.text = '72';
-        _tempController.text = '98.6';
-        _weightController.text = '138';
-        _mobilityLevel = 'Independent';
-        _painLevel = 2.0;
-        break;
-    }
+    // No prior vitals for this resident: leave inputs blank instead of pre-filling fixture PHI.
+    _bpController.text = '';
+    _hrController.text = '';
+    _tempController.text = '';
+    _weightController.text = '';
+    _mobilityLevel = 'Independent';
+    _painLevel = 0.0;
   }
 
   @override

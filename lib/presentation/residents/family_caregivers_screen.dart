@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/repositories/caregiver_access_repository.dart';
 import '../../domain/entities/caregiver_access.dart';
+import '../../domain/entities/user_profile.dart';
+import '../auth/auth_provider.dart';
+import '../family_portal/resident_provider.dart';
 import '../notifications/notifications_provider.dart';
 
 /// Family caregiver-management screen (/residents/:patientId/caregivers):
@@ -23,12 +26,25 @@ class _FamilyCaregiversScreenState
     extends ConsumerState<FamilyCaregiversScreen> {
   FamilyCaregiverAccessView? _view;
   bool _loading = true;
+  bool _submitting = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final user = ref.read(authProvider).user;
+      if (user?.role == UserRole.familyMember) {
+        _load();
+      } else {
+        setState(() {
+          _loading = false;
+          _error =
+              'Only approved family members can manage caregiver access for this resident.';
+        });
+      }
+    });
   }
 
   Future<void> _load() async {
@@ -55,6 +71,8 @@ class _FamilyCaregiversScreenState
   }
 
   Future<void> _approve(FamilyPendingRequest req) async {
+    if (_submitting) return;
+    setState(() => _submitting = true);
     try {
       await ref.read(caregiverAccessRepositoryProvider).approveRequest(req.id);
       await ref.read(notificationsProvider.notifier).refresh();
@@ -65,39 +83,23 @@ class _FamilyCaregiversScreenState
         SnackBar(content: Text(mapCaregiverAccessError(e))),
       );
       await _load();
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
   Future<void> _decline(FamilyPendingRequest req) async {
-    final reasonCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    if (_submitting) return;
+    final reason = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Decline ${req.caregiverName}?'),
-        content: TextField(
-          controller: reasonCtrl,
-          maxLength: 280,
-          decoration: const InputDecoration(
-            labelText: 'Reason (optional)',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Decline'),
-          ),
-        ],
+      builder: (_) => _CaregiverReasonDialog(
+        title: 'Decline ${req.caregiverName}?',
+        confirmLabel: 'Decline',
       ),
     );
-    final reason = reasonCtrl.text.trim();
-    reasonCtrl.dispose();
-    if (ok != true) return;
+    if (reason == null || !mounted) return;
 
+    setState(() => _submitting = true);
     try {
       await ref
           .read(caregiverAccessRepositoryProvider)
@@ -110,50 +112,26 @@ class _FamilyCaregiversScreenState
         SnackBar(content: Text(mapCaregiverAccessError(e))),
       );
       await _load();
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
   Future<void> _removeCaregiver(ActiveCaregiverEntry cg) async {
-    final reasonCtrl = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    if (_submitting) return;
+    final reason = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Remove ${cg.name}?'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'They will immediately lose access to your loved one’s records and care actions. Existing records will remain safely with your loved one.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: reasonCtrl,
-              maxLength: 280,
-              decoration: const InputDecoration(
-                labelText: 'Reason (optional)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Remove access'),
-          ),
-        ],
+      builder: (_) => _CaregiverReasonDialog(
+        title: 'Remove ${cg.name}?',
+        description:
+            'They will immediately lose access to your loved one’s records and care actions. Existing records will remain safely with your loved one.',
+        confirmLabel: 'Remove access',
+        isDestructive: true,
       ),
     );
-    final reason = reasonCtrl.text.trim();
-    reasonCtrl.dispose();
-    if (confirmed != true) return;
+    if (reason == null || !mounted) return;
 
+    setState(() => _submitting = true);
     try {
       await ref
           .read(caregiverAccessRepositoryProvider)
@@ -164,11 +142,49 @@ class _FamilyCaregiversScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(mapCaregiverAccessError(e))),
       );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
+  }
+
+  String _formatSince(DateTime since) {
+    final local = since.toLocal();
+    final y = local.year.toString().padLeft(4, '0');
+    final m = local.month.toString().padLeft(2, '0');
+    final d = local.day.toString().padLeft(2, '0');
+    return 'Since $y-$m-$d';
   }
 
   @override
   Widget build(BuildContext context) {
+    final user = ref.watch(authProvider).user;
+    final isFamily = user?.role == UserRole.familyMember;
+    final roster = ref.watch(residentRosterProvider);
+    final hasResidentAccess = !roster.hasLoaded ||
+        roster.accessible.any((r) => r.id == widget.patientId);
+
+    if (!isFamily || !hasResidentAccess) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          backgroundColor: AppColors.surface,
+          foregroundColor: AppColors.textPrimary,
+          elevation: 0,
+          title: const Text(
+            'Caregivers',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+        body: const Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Only approved family members of this resident can view or manage caregiver access.',
+            style: TextStyle(color: AppColors.textSecondary),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -294,16 +310,20 @@ class _FamilyCaregiversScreenState
                                   style: const TextStyle(
                                       fontWeight: FontWeight.w600)),
                               subtitle: Text(
-                                cg.statedRole.isNotEmpty
-                                    ? '${cg.statedRole} · ${cg.accessSource}'
-                                    : cg.accessSource,
+                                [
+                                  if (cg.statedRole.isNotEmpty) cg.statedRole,
+                                  cg.accessSource,
+                                  _formatSince(cg.since),
+                                ].join(' · '),
                               ),
                               trailing: TextButton(
                                 style: TextButton.styleFrom(
                                   minimumSize: const Size(48, 48),
                                   foregroundColor: Colors.red.shade700,
                                 ),
-                                onPressed: () => _removeCaregiver(cg),
+                                onPressed: _submitting
+                                    ? null
+                                    : () => _removeCaregiver(cg),
                                 child: const Text('Remove access'),
                               ),
                             ),
@@ -312,6 +332,71 @@ class _FamilyCaregiversScreenState
                     ],
                   ),
       ),
+    );
+  }
+}
+
+class _CaregiverReasonDialog extends StatefulWidget {
+  final String title;
+  final String? description;
+  final String confirmLabel;
+  final bool isDestructive;
+
+  const _CaregiverReasonDialog({
+    required this.title,
+    this.description,
+    required this.confirmLabel,
+    this.isDestructive = false,
+  });
+
+  @override
+  State<_CaregiverReasonDialog> createState() => _CaregiverReasonDialogState();
+}
+
+class _CaregiverReasonDialogState extends State<_CaregiverReasonDialog> {
+  final _reasonCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _reasonCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (widget.description != null) ...[
+            Text(widget.description!),
+            const SizedBox(height: 12),
+          ],
+          TextField(
+            controller: _reasonCtrl,
+            maxLength: 280,
+            decoration: const InputDecoration(
+              labelText: 'Reason (optional)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: widget.isDestructive
+              ? FilledButton.styleFrom(backgroundColor: Colors.red.shade700)
+              : null,
+          onPressed: () => Navigator.of(context).pop(_reasonCtrl.text.trim()),
+          child: Text(widget.confirmLabel),
+        ),
+      ],
     );
   }
 }

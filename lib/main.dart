@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/config/app_config.dart';
+import 'core/network/api_client.dart';
 import 'core/security/inactivity_timeout_controller.dart';
 import 'core/telemetry/telemetry_service.dart';
 import 'core/theme/app_theme.dart';
@@ -9,6 +10,8 @@ import 'core/theme/app_scroll_behavior.dart';
 import 'core/router/app_router.dart';
 import 'presentation/auth/auth_provider.dart';
 import 'presentation/shared/inactivity_warning_dialog.dart';
+
+export 'core/router/navigator_keys.dart' show rootScaffoldMessengerKey;
 
 /// Chains font-error filtering with any previously registered async error handler
 /// (such as TelemetryService's CrashInterceptor) so uncaught async crashes are never dropped.
@@ -32,6 +35,7 @@ void main() async {
   TelemetryService.instance.initialize(
     ingestionUrl: initialConfig.telemetryIngestionUrl,
     appKey: initialConfig.telemetryAppKey,
+    authTokenProvider: () => ApiClient.sharedAuthToken ?? '',
     privacySalt: initialConfig.telemetryPrivacySalt,
   );
 
@@ -46,9 +50,6 @@ void main() async {
     ),
   );
 }
-
-final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
-    GlobalKey<ScaffoldMessengerState>();
 
 class MontessoriCareApp extends ConsumerStatefulWidget {
   const MontessoriCareApp({super.key});
@@ -171,7 +172,7 @@ class _MontessoriCareAppState extends ConsumerState<MontessoriCareApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _dismissInactivityWarningDialog();
+    _warningDialogRoute = null;
     _inactivityController?.dispose();
     _warningSecondsNotifier.dispose();
     super.dispose();

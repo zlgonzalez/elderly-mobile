@@ -115,17 +115,21 @@ jobs:
             TELEMETRY_KEY="$PROD_TELEMETRY_APP_KEY"
             TELEMETRY_SALT="$PROD_TELEMETRY_PRIVACY_SALT"
           fi
-          cat <<EOF > "$RUNNER_TEMP/dart_defines.json"
-          {
-            "USE_MOCK_DATA": false,
-            "ALLOW_DEV_TOOLS": false,
-            "ENVIRONMENT": "$FLAVOR",
-            "API_BASE_URL": "$API_URL",
-            "TELEMETRY_INGESTION_URL": "$TELEMETRY_URL",
-            "TELEMETRY_APP_KEY": "$TELEMETRY_KEY",
-            "TELEMETRY_PRIVACY_SALT": "$TELEMETRY_SALT"
-          }
-          EOF
+          jq -n \
+            --arg env "$FLAVOR" \
+            --arg api_url "$API_URL" \
+            --arg telemetry_url "$TELEMETRY_URL" \
+            --arg telemetry_key "$TELEMETRY_KEY" \
+            --arg telemetry_salt "$TELEMETRY_SALT" \
+            '{
+              USE_MOCK_DATA: false,
+              ALLOW_DEV_TOOLS: false,
+              ENVIRONMENT: $env,
+              API_BASE_URL: $api_url,
+              TELEMETRY_INGESTION_URL: $telemetry_url,
+              TELEMETRY_APP_KEY: $telemetry_key,
+              TELEMETRY_PRIVACY_SALT: $telemetry_salt
+            }' > "$RUNNER_TEMP/dart_defines.json"
           chmod 600 "$RUNNER_TEMP/dart_defines.json"
           flutter build appbundle --release \
             --flavor "$FLAVOR" \
@@ -233,25 +237,29 @@ jobs:
             TELEMETRY_KEY="$PROD_TELEMETRY_APP_KEY"
             TELEMETRY_SALT="$PROD_TELEMETRY_PRIVACY_SALT"
           fi
-          cat <<EOF > "$RUNNER_TEMP/dart_defines.json"
-          {
-            "USE_MOCK_DATA": false,
-            "ALLOW_DEV_TOOLS": false,
-            "ENVIRONMENT": "$FLAVOR",
-            "API_BASE_URL": "$API_URL",
-            "TELEMETRY_INGESTION_URL": "$TELEMETRY_URL",
-            "TELEMETRY_APP_KEY": "$TELEMETRY_KEY",
-            "TELEMETRY_PRIVACY_SALT": "$TELEMETRY_SALT"
-          }
-          EOF
+          jq -n \
+            --arg env "$FLAVOR" \
+            --arg api_url "$API_URL" \
+            --arg telemetry_url "$TELEMETRY_URL" \
+            --arg telemetry_key "$TELEMETRY_KEY" \
+            --arg telemetry_salt "$TELEMETRY_SALT" \
+            '{
+              USE_MOCK_DATA: false,
+              ALLOW_DEV_TOOLS: false,
+              ENVIRONMENT: $env,
+              API_BASE_URL: $api_url,
+              TELEMETRY_INGESTION_URL: $telemetry_url,
+              TELEMETRY_APP_KEY: $telemetry_key,
+              TELEMETRY_PRIVACY_SALT: $telemetry_salt
+            }' > "$RUNNER_TEMP/dart_defines.json"
           chmod 600 "$RUNNER_TEMP/dart_defines.json"
-          EXPORT_ARGS=""
+          EXPORT_ARGS=()
           if [ -f "$RUNNER_TEMP/ExportOptions.plist" ]; then
-            EXPORT_ARGS="--export-options-plist=$RUNNER_TEMP/ExportOptions.plist"
+            EXPORT_ARGS=("--export-options-plist=$RUNNER_TEMP/ExportOptions.plist")
           fi
           flutter build ipa --release \
             --flavor "$FLAVOR" \
-            $EXPORT_ARGS \
+            "${EXPORT_ARGS[@]}" \
             --obfuscate \
             --split-debug-info="build/symbols/ios-$FLAVOR" \
             --dart-define-from-file="$RUNNER_TEMP/dart_defines.json"

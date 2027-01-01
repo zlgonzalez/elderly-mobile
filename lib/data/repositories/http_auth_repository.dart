@@ -57,10 +57,13 @@ class HttpAuthRepository implements AuthRepository {
     String? institutionId,
     required UserProfile user,
   }) async {
-    _apiClient.setAuthToken(accessToken, refreshToken: refreshToken);
-    if (institutionId != null && institutionId.isNotEmpty) {
-      _apiClient.setActiveInstitutionId(institutionId);
-    }
+    _apiClient.setAuthToken(
+      accessToken,
+      refreshToken: refreshToken,
+      isNewSession: true,
+    );
+    // Always sync active institution ID (clearing prior user's tenant when null/empty).
+    _apiClient.setActiveInstitutionId(institutionId);
     _currentUser = user;
     await _tokenStorage.saveSession(
       AuthSessionTokens(
@@ -71,6 +74,25 @@ class HttpAuthRepository implements AuthRepository {
         lastActivityEpochMs: DateTime.now().millisecondsSinceEpoch,
       ),
     );
+  }
+
+  bool _isJwtExpired(String token) {
+    final parts = token.split('.');
+    if (parts.length != 3) return false;
+    try {
+      final normalized = base64Url.normalize(parts[1]);
+      final payload = jsonDecode(utf8.decode(base64Url.decode(normalized)));
+      if (payload is Map<String, dynamic>) {
+        final exp = payload['exp'];
+        if (exp is num) {
+          final expMs = exp.toInt() * 1000;
+          return DateTime.now().millisecondsSinceEpoch >= expMs;
+        }
+      }
+    } catch (_) {
+      // Non-standard or opaque token; leave server to validate.
+    }
+    return false;
   }
 
   @override
@@ -390,19 +412,27 @@ class HttpAuthRepository implements AuthRepository {
     if (inactivityTimeout != null) {
       final elapsedMs =
           DateTime.now().millisecondsSinceEpoch - stored.lastActivityEpochMs;
-      if (elapsedMs >= inactivityTimeout.inMilliseconds || elapsedMs < 0) {
+      if (stored.lastActivityEpochMs <= 0 ||
+          elapsedMs >= inactivityTimeout.inMilliseconds ||
+          elapsedMs < 0) {
         await clearLocalSession();
         return null;
       }
     }
 
+    // Fail closed if the persisted access JWT is expired and cannot be refreshed.
+    if (_isJwtExpired(stored.accessToken) &&
+        (stored.refreshToken == null || stored.refreshToken!.isEmpty)) {
+      await clearLocalSession();
+      return null;
+    }
+
     _apiClient.setAuthToken(
       stored.accessToken,
       refreshToken: stored.refreshToken,
+      isNewSession: true,
     );
-    if (stored.institutionId != null && stored.institutionId!.isNotEmpty) {
-      _apiClient.setActiveInstitutionId(stored.institutionId);
-    }
+    _apiClient.setActiveInstitutionId(stored.institutionId);
     if (stored.userProfileJson != null && stored.userProfileJson!.isNotEmpty) {
       try {
         final decoded = jsonDecode(stored.userProfileJson!);
@@ -437,26 +467,32 @@ class HttpAuthRepository implements AuthRepository {
     final refreshToken = _apiClient.refreshToken ?? stored?.refreshToken;
     final accessToken = _apiClient.authToken ?? stored?.accessToken;
 
+    // Atomically wipe local session and increment session epoch FIRST so
+    // no in-flight refresh can resurrect tokens and offline force-close never leaves tokens on disk.
+    await clearLocalSession();
+
     if ((accessToken != null && accessToken.isNotEmpty) ||
         (refreshToken != null && refreshToken.isNotEmpty)) {
       try {
         await _apiClient.post(
           '/auth/logout',
+          extraHeaders: {
+            if (accessToken != null && accessToken.isNotEmpty)
+              'Authorization': 'Bearer $accessToken',
+          },
           body: {
             if (refreshToken != null && refreshToken.isNotEmpty)
               'refresh_token': refreshToken,
           },
         );
       } catch (e) {
-        // FR-009: Gracefully tolerate 404/501/offline errors; always wipe local tokens.
+        // FR-009: Gracefully tolerate 404/501/offline errors; local tokens are already wiped.
         if (kDebugMode) {
           debugPrint(
               '[HttpAuthRepository] Server logout revocation skipped/failed: $e');
         }
       }
     }
-
-    await clearLocalSession();
   }
 
   @override

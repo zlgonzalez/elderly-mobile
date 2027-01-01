@@ -16,7 +16,7 @@ class TelemetryHttpClient extends http.BaseClient {
     Random? random,
   })  : _inner = inner ?? http.Client(),
         _telemetryService = telemetryService ?? TelemetryService.instance,
-        _random = random ?? Random();
+        _random = random ?? Random.secure();
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
@@ -85,14 +85,61 @@ class TelemetryHttpClient extends http.BaseClient {
     _telemetryService.recordEvent(event);
   }
 
+  static const Set<String> _resourcePrefixes = {
+    'patients',
+    'patient',
+    'memories',
+    'moods',
+    'caregivers',
+    'requests',
+    'jobs',
+    'plan',
+    'activities',
+    'notifications',
+  };
+
+  static const Set<String> _staticSubpaths = {
+    'demo',
+    'lookup',
+    'today',
+    'active',
+    'generate',
+    'refine',
+    'apply',
+    'cancel',
+    'dismiss',
+    'status',
+    'caregiver-access',
+    'demo-access',
+    'baseline',
+    'agenda',
+    'plan',
+    'jobs',
+    'read',
+    'read-all',
+  };
+
   String _sanitizeRoute(String path) {
-    // Replace UUIDs and numeric IDs with placeholders
-    final uuidPattern = RegExp(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}');
+    // Replace UUIDs, numeric IDs, and non-UUID resource slugs (e.g., res_margaret) with {id}
+    final uuidPattern = RegExp(
+        r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}');
     final numericPattern = RegExp(r'/\d+(?=/|$)');
 
-    return path
+    var sanitized = path
         .replaceAll(uuidPattern, '{id}')
         .replaceAll(numericPattern, '/{id}');
+
+    final segments = sanitized.split('/');
+    for (int i = 1; i < segments.length; i++) {
+      final prev = segments[i - 1].toLowerCase();
+      final curr = segments[i];
+      if (curr.isEmpty || curr == '{id}') continue;
+      if (_resourcePrefixes.contains(prev) &&
+          !_staticSubpaths.contains(curr.toLowerCase())) {
+        segments[i] = '{id}';
+      }
+    }
+    return segments.join('/');
   }
 
   String _generateTraceId() {

@@ -66,7 +66,8 @@ class HttpCaregiverAccessRepository implements CaregiverAccessRepository {
 
   @override
   Future<void> addDemoResident(String patientId) async {
-    await _apiClient.post('/patients/$patientId/demo-access');
+    final safeId = Uri.encodeComponent(patientId);
+    await _apiClient.post('/patients/$safeId/demo-access');
   }
 
   @override
@@ -109,8 +110,9 @@ class HttpCaregiverAccessRepository implements CaregiverAccessRepository {
 
   @override
   Future<CaregiverAccessRequest> cancelRequest(String requestId) async {
+    final safeId = Uri.encodeComponent(requestId);
     final res =
-        await _apiClient.post('/caregiver-access/requests/$requestId/cancel');
+        await _apiClient.post('/caregiver-access/requests/$safeId/cancel');
     if (res is Map<String, dynamic>) {
       return CaregiverAccessRequest.fromJson(res);
     }
@@ -123,7 +125,8 @@ class HttpCaregiverAccessRepository implements CaregiverAccessRepository {
   @override
   Future<FamilyCaregiverAccessView> getFamilyCaregiverAccess(
       String patientId) async {
-    final res = await _apiClient.get('/patients/$patientId/caregiver-access');
+    final safeId = Uri.encodeComponent(patientId);
+    final res = await _apiClient.get('/patients/$safeId/caregiver-access');
     if (res is Map<String, dynamic>) {
       return FamilyCaregiverAccessView.fromJson(res);
     }
@@ -132,8 +135,9 @@ class HttpCaregiverAccessRepository implements CaregiverAccessRepository {
 
   @override
   Future<FamilyDecisionSummary> approveRequest(String requestId) async {
+    final safeId = Uri.encodeComponent(requestId);
     final res =
-        await _apiClient.post('/caregiver-access/requests/$requestId/approve');
+        await _apiClient.post('/caregiver-access/requests/$safeId/approve');
     if (res is Map<String, dynamic>) {
       return FamilyDecisionSummary.fromJson(res);
     }
@@ -145,8 +149,9 @@ class HttpCaregiverAccessRepository implements CaregiverAccessRepository {
     String requestId, {
     String? reason,
   }) async {
+    final safeId = Uri.encodeComponent(requestId);
     final res = await _apiClient.post(
-      '/caregiver-access/requests/$requestId/decline',
+      '/caregiver-access/requests/$safeId/decline',
       body: (reason != null && reason.trim().isNotEmpty)
           ? {'reason': reason.trim()}
           : null,
@@ -163,9 +168,11 @@ class HttpCaregiverAccessRepository implements CaregiverAccessRepository {
     String caregiverId, {
     String? reason,
   }) async {
+    final safePatientId = Uri.encodeComponent(patientId);
+    final safeCaregiverId = Uri.encodeComponent(caregiverId);
     final payload = RemoveCaregiverInput(reason: reason).toJson();
     await _apiClient.delete(
-      '/patients/$patientId/caregivers/$caregiverId',
+      '/patients/$safePatientId/caregivers/$safeCaregiverId',
       body: payload,
     );
   }

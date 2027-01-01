@@ -6,7 +6,6 @@ import '../../domain/entities/regimen_plan.dart';
 import '../../domain/entities/resident.dart';
 import '../fixtures/resident_fixtures.dart';
 import 'care_tasks_repository.dart';
-import 'mock_care_tasks_repository.dart' show RegimenGateException;
 
 class QueuedStatusRetry {
   final String residentId;
@@ -14,21 +13,39 @@ class QueuedStatusRetry {
   final TaskStatus status;
   final String? note;
   final String? skipReason;
+  final int attemptCount;
+  final DateTime queuedAt;
 
-  const QueuedStatusRetry({
+  QueuedStatusRetry({
     required this.residentId,
     required this.taskId,
     required this.status,
     this.note,
     this.skipReason,
-  });
+    this.attemptCount = 0,
+    DateTime? queuedAt,
+  }) : queuedAt = queuedAt ?? DateTime.now();
+
+  QueuedStatusRetry incrementAttempt() => QueuedStatusRetry(
+        residentId: residentId,
+        taskId: taskId,
+        status: status,
+        note: note,
+        skipReason: skipReason,
+        attemptCount: attemptCount + 1,
+        queuedAt: queuedAt,
+      );
 }
 
 class HttpCareTasksRepository implements CareTasksRepository {
+  static const int _maxRetryAttempts = 5;
+  static const Duration _maxRetryAge = Duration(minutes: 15);
+
   final ApiClient _apiClient;
   final List<QueuedStatusRetry> _retryQueue = [];
   final Map<String, Future<CareTask>> _inFlightStatusUpdates = {};
   Future<void>? _flushInFlight;
+  int _cacheEpoch = 0;
 
   HttpCareTasksRepository({required ApiClient apiClient})
       : _apiClient = apiClient;
@@ -37,6 +54,7 @@ class HttpCareTasksRepository implements CareTasksRepository {
       List.unmodifiable(_retryQueue);
 
   void resetLocalCache({String? residentId}) {
+    _cacheEpoch++;
     if (residentId != null) {
       final fixtureId = ResidentFixtures.toFixtureId(residentId);
       _retryQueue.removeWhere((q) => q.residentId == fixtureId);
@@ -79,19 +97,31 @@ class HttpCareTasksRepository implements CareTasksRepository {
   }
 
   Future<void> _doFlushRetries() async {
+    final epochAtStart = _cacheEpoch;
     while (_retryQueue.isNotEmpty) {
+      if (_cacheEpoch != epochAtStart) break;
+      final now = DateTime.now();
       final pending = List<QueuedStatusRetry>.from(_retryQueue);
       _retryQueue.clear();
       var failedCount = 0;
       for (final entry in pending) {
+        if (_cacheEpoch != epochAtStart) break;
+        if (entry.attemptCount >= _maxRetryAttempts ||
+            now.difference(entry.queuedAt) > _maxRetryAge) {
+          continue;
+        }
         try {
           await _sendPatchStatus(entry);
         } catch (e) {
-          if (_isPermanentClientError(e)) {
+          if (_cacheEpoch != epochAtStart || _isPermanentClientError(e)) {
             if (kDebugMode) {
               debugPrint(
-                  '[HttpCareTasksRepository] dropping permanent 4xx status retry for ${entry.taskId}: $e');
+                  '[HttpCareTasksRepository] dropping status retry for ${entry.taskId}: $e');
             }
+            continue;
+          }
+          final nextEntry = entry.incrementAttempt();
+          if (nextEntry.attemptCount >= _maxRetryAttempts) {
             continue;
           }
           // Preserve newer status queued while this flush was in flight.
@@ -99,7 +129,7 @@ class HttpCareTasksRepository implements CareTasksRepository {
             (q) => q.residentId == entry.residentId && q.taskId == entry.taskId,
           );
           if (!hasNewer) {
-            _retryQueue.add(entry);
+            _retryQueue.add(nextEntry);
           }
           failedCount++;
         }
@@ -252,6 +282,11 @@ class HttpCareTasksRepository implements CareTasksRepository {
           note: note,
           skipReason: skipReason,
         );
+        final epochAtUpdate = _cacheEpoch;
+        // Drop any superseded queued update for this task BEFORE flushing older retries.
+        _retryQueue.removeWhere(
+          (q) => q.residentId == fixtureId && q.taskId == taskId,
+        );
         try {
           await flushPendingStatusRetries();
           final res = await _sendPatchStatus(req);
@@ -270,7 +305,9 @@ class HttpCareTasksRepository implements CareTasksRepository {
           if (_isPermanentClientError(e)) {
             throw RegimenGateException(e.statusCode, e.message);
           }
-          _enqueueRetry(req);
+          if (_cacheEpoch == epochAtUpdate) {
+            _enqueueRetry(req);
+          }
           if (kDebugMode) {
             debugPrint(
                 '[HttpCareTasksRepository] updateStatus queued for retry: $e');
@@ -303,7 +340,7 @@ class HttpCareTasksRepository implements CareTasksRepository {
             ? 'skipped'
             : 'pending';
     return _apiClient.patch(
-      '/activities/${entry.taskId}/status',
+      '/activities/${Uri.encodeComponent(entry.taskId)}/status',
       body: {
         'status': statusStr,
         if (entry.note != null && entry.note!.isNotEmpty)
@@ -379,7 +416,7 @@ class HttpCareTasksRepository implements CareTasksRepository {
     final fixtureId = ResidentFixtures.toFixtureId(residentId);
     try {
       final res = await _apiClient.post(
-        '/activities/plan/$planId/refine',
+        '/activities/plan/${Uri.encodeComponent(planId)}/refine',
         timeout: AppConfig.regimenRequestTimeout,
         body: {
           'refinement_instruction': instruction,
@@ -415,7 +452,7 @@ class HttpCareTasksRepository implements CareTasksRepository {
     final fixtureId = ResidentFixtures.toFixtureId(residentId);
     try {
       final res = await _apiClient.post(
-        '/activities/plan/$planId/apply',
+        '/activities/plan/${Uri.encodeComponent(planId)}/apply',
         body: {
           if (weekStartDate != null)
             'week_start_date':
@@ -508,7 +545,7 @@ class HttpCareTasksRepository implements CareTasksRepository {
     final fixtureId = ResidentFixtures.toFixtureId(residentId);
     try {
       final res = await _apiClient.post(
-        '/activities/plan/$planId/refine/jobs',
+        '/activities/plan/${Uri.encodeComponent(planId)}/refine/jobs',
         timeout: AppConfig.batchRequestTimeout,
         body: {
           'refinement_instruction': instruction,
@@ -563,7 +600,9 @@ class HttpCareTasksRepository implements CareTasksRepository {
   @override
   Future<RegimenBatchJob> getBatchJob(String residentId, String jobId) async {
     final fixtureId = ResidentFixtures.toFixtureId(residentId);
-    final res = await _apiClient.get('/activities/plan/jobs/$jobId');
+    final res = await _apiClient.get(
+      '/activities/plan/jobs/${Uri.encodeComponent(jobId)}',
+    );
     if (res is Map<String, dynamic>) {
       final job = _mapBatchJobResponse(res, fixtureId);
       return _hydrateCompletedPlanIfMissing(job, fixtureId);
@@ -582,7 +621,9 @@ class HttpCareTasksRepository implements CareTasksRepository {
       return job;
     }
     try {
-      final planRes = await _apiClient.get('/activities/plan/${job.planId}');
+      final planRes = await _apiClient.get(
+        '/activities/plan/${Uri.encodeComponent(job.planId!)}',
+      );
       if (planRes is Map<String, dynamic>) {
         return job.copyWith(plan: _mapPlanResponse(planRes, fixtureId));
       }
@@ -601,7 +642,7 @@ class HttpCareTasksRepository implements CareTasksRepository {
     final fixtureId = ResidentFixtures.toFixtureId(residentId);
     try {
       final res = await _apiClient.post(
-        '/activities/plan/jobs/$jobId/cancel',
+        '/activities/plan/jobs/${Uri.encodeComponent(jobId)}/cancel',
         timeout: AppConfig.batchRequestTimeout,
       );
       if (res is Map<String, dynamic>) {
@@ -618,7 +659,7 @@ class HttpCareTasksRepository implements CareTasksRepository {
     final fixtureId = ResidentFixtures.toFixtureId(residentId);
     try {
       final res = await _apiClient.post(
-        '/activities/plan/jobs/$jobId/dismiss',
+        '/activities/plan/jobs/${Uri.encodeComponent(jobId)}/dismiss',
         timeout: AppConfig.batchRequestTimeout,
       );
       if (res is Map<String, dynamic>) {

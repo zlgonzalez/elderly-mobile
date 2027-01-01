@@ -127,6 +127,7 @@ build-apk:
 
 build-ios:
 	$(FLUTTER) build ios --release --no-codesign \
+		--flavor $(FLAVOR) \
 		--obfuscate \
 		--split-debug-info=$(SYMBOLS_DIR)/ios-$(FLAVOR) \
 		--dart-define=USE_MOCK_DATA=false \

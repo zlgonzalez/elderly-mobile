@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/config/app_config.dart';
+import '../../core/router/app_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../family_portal/resident_provider.dart';
 import '../shared/server_settings_modal.dart';
@@ -35,14 +36,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         );
 
     if (success) {
+      if (!mounted) return;
       final user = ref.read(authProvider).user;
       if (user != null && user.linkedResidentId.isNotEmpty) {
         await ref
             .read(residentProvider.notifier)
             .selectById(user.linkedResidentId);
       }
+      // Preserve pendingReturnLocationProvider deep-link/draft redirects; only
+      // navigate directly to /portal when no return location is pending.
       if (mounted) {
-        context.go('/portal');
+        final pending = ref.read(pendingReturnLocationProvider);
+        if (pending == null || pending.isEmpty) {
+          context.go('/portal');
+        }
       }
     }
   }

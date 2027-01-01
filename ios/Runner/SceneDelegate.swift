@@ -15,8 +15,8 @@ class SceneDelegate: FlutterSceneDelegate {
       forName: UIScreen.capturedDidChangeNotification,
       object: nil,
       queue: .main
-    ) { [weak self] _ in
-      guard let self = self else { return }
+    ) { [weak self, weak scene] _ in
+      guard let self = self, let scene = scene else { return }
       if UIScreen.main.isCaptured {
         self.showPrivacyOverlay(for: scene)
       } else if scene.activationState == .foregroundActive {
@@ -25,6 +25,13 @@ class SceneDelegate: FlutterSceneDelegate {
     }
     if UIScreen.main.isCaptured {
       showPrivacyOverlay(for: scene)
+    }
+  }
+
+  deinit {
+    if let observer = screenCaptureObserver {
+      NotificationCenter.default.removeObserver(observer)
+      screenCaptureObserver = nil
     }
   }
 

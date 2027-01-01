@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/app_config.dart';
+import '../../core/network/api_client.dart';
 import '../../data/fixtures/resident_fixtures.dart';
 import '../../data/repositories/care_tasks_repository.dart';
 import '../../domain/entities/regimen_plan.dart';
 import '../../domain/entities/resident.dart';
+import '../auth/auth_provider.dart';
+import '../family_portal/resident_provider.dart';
 import 'care_tasks_provider.dart';
 
 class RegimenBatchCompletionEvent {
@@ -64,7 +67,10 @@ class RegimenBatchNotifier extends StateNotifier<RegimenBatchState> {
   final Ref _ref;
   final Duration _pollInterval;
   Timer? _pollTimer;
+  bool _isPaused = false;
   int _eventSeq = 0;
+  final Map<String, int> _residentOpVersion = {};
+  final Set<String> _pollingResidents = {};
 
   RegimenBatchNotifier(
     this._repository,
@@ -73,15 +79,31 @@ class RegimenBatchNotifier extends StateNotifier<RegimenBatchState> {
   })  : _pollInterval = pollInterval ?? AppConfig.batchPollInterval,
         super(const RegimenBatchState());
 
+  int _bumpVersion(String key) =>
+      _residentOpVersion[key] = (_residentOpVersion[key] ?? 0) + 1;
+
+  int _currentVersion(String key) => _residentOpVersion[key] ?? 0;
+
   @override
   void dispose() {
     _pollTimer?.cancel();
     super.dispose();
   }
 
+  void pausePolling() {
+    _isPaused = true;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
+  void resumePolling() {
+    _isPaused = false;
+    _syncPollingTimer();
+  }
+
   void _syncPollingTimer() {
     if (!mounted) return;
-    if (state.hasAnyActiveJob) {
+    if (!_isPaused && state.hasAnyActiveJob) {
       _pollTimer ??= Timer.periodic(_pollInterval, (_) => pollActiveJobs());
     } else {
       _pollTimer?.cancel();
@@ -90,7 +112,7 @@ class RegimenBatchNotifier extends StateNotifier<RegimenBatchState> {
   }
 
   Future<void> pollActiveJobs() async {
-    if (!mounted) return;
+    if (!mounted || _isPaused) return;
     final activeResidentIds = state.jobsByResident.entries
         .where((e) => e.value != null && e.value!.isActive)
         .map((e) => e.key)
@@ -102,6 +124,9 @@ class RegimenBatchNotifier extends StateNotifier<RegimenBatchState> {
 
   Future<void> refreshActiveJob(String residentId) async {
     final key = ResidentFixtures.toFixtureId(residentId);
+    if (_pollingResidents.contains(key)) return;
+    _pollingResidents.add(key);
+    final versionAtStart = _currentVersion(key);
     final previous = state.jobsByResident[key];
     try {
       var fetched = await _repository.getActiveBatchJob(key);
@@ -113,14 +138,33 @@ class RegimenBatchNotifier extends StateNotifier<RegimenBatchState> {
                   fetched.planId != null))) {
         try {
           fetched = await _repository.getBatchJob(key, previous.id);
+        } on ApiException catch (e) {
+          if (e.statusCode == 403 || e.statusCode == 404) {
+            if (mounted && _currentVersion(key) == versionAtStart) {
+              clearResidentBannerLocally(key);
+              _ref.read(residentRosterProvider.notifier).handleAccessRevoked(residentId);
+            }
+            return;
+          }
+          // Preserve fetched (or null) if direct job lookup fails transiently.
         } catch (_) {
           // Preserve fetched (or null) if direct job lookup fails transiently.
         }
       }
-      if (!mounted) return;
+      if (!mounted || _currentVersion(key) != versionAtStart) return;
       _applyJobUpdate(key, previous, fetched);
+    } on ApiException catch (e) {
+      if (e.statusCode == 403 || e.statusCode == 404) {
+        if (mounted && _currentVersion(key) == versionAtStart) {
+          clearResidentBannerLocally(key);
+          _ref.read(residentRosterProvider.notifier).handleAccessRevoked(residentId);
+        }
+      }
+      // FR-007: Preserve last-known banner state on other transient polling errors.
     } catch (_) {
       // FR-007: Preserve last-known banner state on transient polling errors.
+    } finally {
+      _pollingResidents.remove(key);
     }
   }
 
@@ -143,7 +187,13 @@ class RegimenBatchNotifier extends StateNotifier<RegimenBatchState> {
         residentId: key,
         job: next,
       );
-      if (next.isCompleted && next.plan != null) {
+      final activeResident = _ref.read(activeResidentProvider);
+      final isForActiveResident = activeResident != null
+          ? ResidentFixtures.toFixtureId(activeResident.id) == key
+          : (!_ref.read(authProvider).isAuthenticated &&
+              ResidentFixtures.toFixtureId(_ref.read(residentProvider).id) ==
+                  key);
+      if (next.isCompleted && next.plan != null && isForActiveResident) {
         if (next.plan!.planStatus == 'applied') {
           _ref.read(careTasksProvider.notifier).loadTasks();
         } else {
@@ -166,6 +216,7 @@ class RegimenBatchNotifier extends StateNotifier<RegimenBatchState> {
     DateTime? weekStartDate,
   }) async {
     final key = ResidentFixtures.toFixtureId(resident.id);
+    _bumpVersion(key);
     state = state.copyWith(isSubmitting: true, clearError: true);
     try {
       final job = await _repository.enqueueWeeklyRegimen(
@@ -214,6 +265,7 @@ class RegimenBatchNotifier extends StateNotifier<RegimenBatchState> {
     DateTime? weekStartDate,
   }) async {
     final key = ResidentFixtures.toFixtureId(residentId);
+    _bumpVersion(key);
     state = state.copyWith(isSubmitting: true, clearError: true);
     try {
       final job = await _repository.enqueueRefinement(
@@ -260,6 +312,7 @@ class RegimenBatchNotifier extends StateNotifier<RegimenBatchState> {
     final key = ResidentFixtures.toFixtureId(residentId);
     final current = state.jobsByResident[key];
     if (current == null || !current.isActive) return;
+    _bumpVersion(key);
 
     try {
       await _repository.cancelBatchJob(key, current.id);
@@ -279,6 +332,7 @@ class RegimenBatchNotifier extends StateNotifier<RegimenBatchState> {
     final key = ResidentFixtures.toFixtureId(residentId);
     final current = state.jobsByResident[key];
     if (current == null || current.isActive) return;
+    _bumpVersion(key);
 
     try {
       await _repository.dismissBatchJob(key, current.id);
@@ -295,6 +349,7 @@ class RegimenBatchNotifier extends StateNotifier<RegimenBatchState> {
 
   void clearResidentBannerLocally(String residentId) {
     final key = ResidentFixtures.toFixtureId(residentId);
+    _bumpVersion(key);
     if (!state.jobsByResident.containsKey(key)) return;
     final updatedMap = Map<String, RegimenBatchJob?>.from(state.jobsByResident);
     updatedMap[key] = null;
@@ -307,6 +362,7 @@ class RegimenBatchNotifier extends StateNotifier<RegimenBatchState> {
     DateTime? weekStartDate,
   }) async {
     final key = ResidentFixtures.toFixtureId(resident.id);
+    _bumpVersion(key);
     state = state.copyWith(isSubmitting: true, clearError: true);
     try {
       final plan = await _repository.applyImmediateBaseline(
@@ -363,6 +419,7 @@ class RegimenBatchNotifier extends StateNotifier<RegimenBatchState> {
 
 final regimenBatchProvider =
     StateNotifierProvider<RegimenBatchNotifier, RegimenBatchState>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
   final repo = ref.watch(careTasksRepositoryProvider);
   return RegimenBatchNotifier(repo, ref);
 });

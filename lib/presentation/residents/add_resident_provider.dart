@@ -7,6 +7,7 @@ import '../../data/repositories/caregiver_access_repository.dart';
 import '../../data/repositories/resident_repository.dart';
 import '../../domain/entities/caregiver_access.dart';
 import '../../domain/entities/resident.dart';
+import '../auth/auth_provider.dart';
 import '../family_portal/resident_provider.dart';
 
 /// Generates a cryptographically random UUID v4 string without external packages (R3).
@@ -181,9 +182,9 @@ class AddResidentDraft {
 
 class AddResidentDraftNotifier extends StateNotifier<AddResidentDraft> {
   final ResidentRepository _residentRepo;
-  final ResidentRosterNotifier _rosterNotifier;
+  final ResidentRosterNotifier Function() _getRosterNotifier;
 
-  AddResidentDraftNotifier(this._residentRepo, this._rosterNotifier)
+  AddResidentDraftNotifier(this._residentRepo, this._getRosterNotifier)
       : super(AddResidentDraft(idempotencyKey: generateIdempotencyKey()));
 
   void reset() {
@@ -237,6 +238,7 @@ class AddResidentDraftNotifier extends StateNotifier<AddResidentDraft> {
   }
 
   Future<Resident?> submit() async {
+    if (state.isSubmitting) return null;
     final errors = validateCreateResidentFields(
       firstName: state.firstName,
       lastName: state.lastName,
@@ -272,7 +274,7 @@ class AddResidentDraftNotifier extends StateNotifier<AddResidentDraft> {
         input,
         idempotencyKey: state.idempotencyKey,
       );
-      _rosterNotifier.addAndSelectResident(created);
+      _getRosterNotifier().addAndSelectResident(created);
       if (!mounted) return created;
       state = state.copyWith(isSubmitting: false, createdResident: created);
       return created;
@@ -305,9 +307,10 @@ class AddResidentDraftNotifier extends StateNotifier<AddResidentDraft> {
 
 final addResidentDraftProvider =
     StateNotifierProvider<AddResidentDraftNotifier, AddResidentDraft>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
   return AddResidentDraftNotifier(
     ref.watch(residentRepositoryProvider),
-    ref.read(residentRosterProvider.notifier),
+    () => ref.read(residentRosterProvider.notifier),
   );
 });
 
@@ -324,6 +327,7 @@ class FindResidentState {
   final bool hasSearched;
   final ResidentLookupResult? result;
   final String? errorMessage;
+  final int? retryAfterSeconds;
   final bool isSubmittingRequest;
   final CaregiverAccessRequest? submittedRequest;
 
@@ -332,6 +336,7 @@ class FindResidentState {
     this.hasSearched = false,
     this.result,
     this.errorMessage,
+    this.retryAfterSeconds,
     this.isSubmittingRequest = false,
     this.submittedRequest,
   });
@@ -343,6 +348,8 @@ class FindResidentState {
     bool clearResult = false,
     String? errorMessage,
     bool clearError = false,
+    int? retryAfterSeconds,
+    bool clearRetryAfter = false,
     bool? isSubmittingRequest,
     CaregiverAccessRequest? submittedRequest,
     bool clearSubmittedRequest = false,
@@ -352,6 +359,9 @@ class FindResidentState {
         hasSearched: hasSearched ?? this.hasSearched,
         result: clearResult ? null : (result ?? this.result),
         errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+        retryAfterSeconds: clearRetryAfter
+            ? null
+            : (retryAfterSeconds ?? this.retryAfterSeconds),
         isSubmittingRequest: isSubmittingRequest ?? this.isSubmittingRequest,
         submittedRequest: clearSubmittedRequest
             ? null
@@ -361,9 +371,9 @@ class FindResidentState {
 
 class FindResidentNotifier extends StateNotifier<FindResidentState> {
   final CaregiverAccessRepository _repo;
-  final ResidentRosterNotifier _rosterNotifier;
+  final ResidentRosterNotifier Function() _getRosterNotifier;
 
-  FindResidentNotifier(this._repo, this._rosterNotifier)
+  FindResidentNotifier(this._repo, this._getRosterNotifier)
       : super(const FindResidentState());
 
   void reset() {
@@ -374,9 +384,11 @@ class FindResidentNotifier extends StateNotifier<FindResidentState> {
     required String fullName,
     required String dateOfBirth,
   }) async {
+    if (state.isSearching) return;
     state = state.copyWith(
       isSearching: true,
       clearError: true,
+      clearRetryAfter: true,
       clearResult: true,
       clearSubmittedRequest: true,
     );
@@ -390,6 +402,14 @@ class FindResidentNotifier extends StateNotifier<FindResidentState> {
         isSearching: false,
         hasSearched: true,
         result: res,
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        isSearching: false,
+        hasSearched: true,
+        errorMessage: mapCaregiverAccessError(e),
+        retryAfterSeconds: e.statusCode == 429 ? (e.retryAfterSeconds ?? 60) : null,
       );
     } catch (e) {
       if (!mounted) return;
@@ -406,20 +426,33 @@ class FindResidentNotifier extends StateNotifier<FindResidentState> {
     String? statedRole,
     String? message,
   }) async {
-    state = state.copyWith(isSubmittingRequest: true, clearError: true);
+    if (state.isSubmittingRequest) return null;
+    state = state.copyWith(
+      isSubmittingRequest: true,
+      clearError: true,
+      clearRetryAfter: true,
+    );
     try {
       final req = await _repo.createAccessRequest(
         lookupToken: lookupToken,
         statedRole: statedRole,
         message: message,
       );
-      await _rosterNotifier.refresh();
+      await _getRosterNotifier().refresh();
       if (!mounted) return req;
       state = state.copyWith(
         isSubmittingRequest: false,
         submittedRequest: req,
       );
       return req;
+    } on ApiException catch (e) {
+      if (!mounted) return null;
+      state = state.copyWith(
+        isSubmittingRequest: false,
+        errorMessage: mapCaregiverAccessError(e),
+        retryAfterSeconds: e.statusCode == 429 ? (e.retryAfterSeconds ?? 60) : null,
+      );
+      return null;
     } catch (e) {
       if (!mounted) return null;
       state = state.copyWith(
@@ -434,8 +467,9 @@ class FindResidentNotifier extends StateNotifier<FindResidentState> {
 final findResidentProvider =
     StateNotifierProvider.autoDispose<FindResidentNotifier, FindResidentState>(
         (ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
   return FindResidentNotifier(
     ref.watch(caregiverAccessRepositoryProvider),
-    ref.read(residentRosterProvider.notifier),
+    () => ref.read(residentRosterProvider.notifier),
   );
 });

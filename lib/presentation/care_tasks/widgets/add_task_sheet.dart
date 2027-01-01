@@ -167,7 +167,7 @@ class _AddTaskSheetState extends ConsumerState<AddTaskSheet> {
                         context: context,
                         initialTime: const TimeOfDay(hour: 10, minute: 0),
                       );
-                      if (!mounted || picked == null) return;
+                      if (!context.mounted || picked == null) return;
                       _timeController.text = picked.format(context);
                     },
                   ),

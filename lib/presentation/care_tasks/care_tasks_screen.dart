@@ -6,6 +6,7 @@ import '../../domain/entities/regimen_plan.dart';
 import '../auth/auth_provider.dart';
 import '../a2ui/regimen_a2ui_surface.dart';
 import '../family_portal/resident_provider.dart';
+import '../shared/no_residents_empty_state.dart';
 import '../shared/resident_header.dart';
 import '../shared/ask_kubo_floating_button.dart';
 import 'care_tasks_provider.dart';
@@ -176,11 +177,30 @@ class CareTasksScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final activeResident = ref.watch(activeResidentProvider);
+    if (activeResident == null) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: SafeArea(
+          child: Column(
+            children: [
+              const ResidentHeader(activeTabIndex: 3),
+              Expanded(
+                child: NoResidentsEmptyState(
+                  onRefresh: () =>
+                      ref.read(residentRosterProvider.notifier).refresh(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final taskState = ref.watch(careTasksProvider);
     final notifier = ref.read(careTasksProvider.notifier);
     final user = ref.watch(authProvider).user;
     final canManageRegimen = canManageRegimenFor(user);
-    final residentId = ref.watch(residentProvider.select((r) => r.id));
+    final residentId = activeResident.id;
     final batchState = ref.watch(regimenBatchProvider);
     final hasActiveBatch =
         batchState.hasActiveJobFor(residentId) || batchState.isSubmitting;
@@ -238,9 +258,9 @@ class CareTasksScreen extends ConsumerWidget {
                           icon: const Icon(Icons.add, size: 18),
                           label: const Text('Add Task'),
                           style: ElevatedButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
+                            minimumSize: const Size(48, 48),
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 6),
+                                horizontal: 12, vertical: 10),
                           ),
                         ),
                       ],
@@ -270,9 +290,9 @@ class CareTasksScreen extends ConsumerWidget {
                             label: const Text('Generate 7-Day Regimen',
                                 style: TextStyle(fontSize: 12)),
                             style: OutlinedButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
+                              minimumSize: const Size(48, 48),
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 4),
+                                  horizontal: 12, vertical: 10),
                             ),
                           ),
                           if (taskState.latestAppliedPlan != null)
@@ -288,9 +308,9 @@ class CareTasksScreen extends ConsumerWidget {
                               label: const Text('Refine with Kubo',
                                   style: TextStyle(fontSize: 12)),
                               style: OutlinedButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
+                                minimumSize: const Size(48, 48),
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 4),
+                                    horizontal: 12, vertical: 10),
                               ),
                             ),
                         ],

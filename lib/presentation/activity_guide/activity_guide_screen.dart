@@ -8,6 +8,7 @@ import '../care_tasks/regimen_batch_provider.dart';
 import '../care_tasks/regimen_flow_helper.dart';
 import '../care_tasks/widgets/regimen_batch_banner.dart';
 import '../family_portal/resident_provider.dart';
+import '../shared/no_residents_empty_state.dart';
 import '../shared/resident_header.dart';
 import '../shared/ask_kubo_floating_button.dart';
 import 'montessori_provider.dart';
@@ -20,11 +21,30 @@ class ActivityGuideScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final activeResident = ref.watch(activeResidentProvider);
+    if (activeResident == null) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: SafeArea(
+          child: Column(
+            children: [
+              const ResidentHeader(activeTabIndex: 5),
+              Expanded(
+                child: NoResidentsEmptyState(
+                  onRefresh: () =>
+                      ref.read(residentRosterProvider.notifier).refresh(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final montessoriState = ref.watch(montessoriProvider);
     final notifier = ref.read(montessoriProvider.notifier);
     final user = ref.watch(authProvider).user;
     final canManageRegimen = canManageRegimenFor(user);
-    final residentId = ref.watch(residentProvider.select((r) => r.id));
+    final residentId = activeResident.id;
     final batchState = ref.watch(regimenBatchProvider);
     final isGenerating =
         ref.watch(careTasksProvider.select((s) => s.isGenerating)) ||

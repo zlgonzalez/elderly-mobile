@@ -36,7 +36,8 @@ class HttpMontessoriRepository implements MontessoriRepository {
 
   @override
   Future<MontessoriActivity?> getActivityById(String id) async {
-    final res = await _apiClient.get('/activities/montessori/$id');
+    final safeId = Uri.encodeComponent(id);
+    final res = await _apiClient.get('/activities/montessori/$safeId');
     if (res is Map<String, dynamic>) {
       return MontessoriActivity.fromJson(res);
     }

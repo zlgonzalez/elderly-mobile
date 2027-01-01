@@ -178,7 +178,7 @@ class CareTask {
   factory CareTask.fromJson(Map<String, dynamic> json) {
     return CareTask(
       id: json['id'] as String,
-      residentId: json['residentId'] as String? ?? 'res_margaret',
+      residentId: json['residentId'] as String? ?? '',
       planId: json['planId'] as String? ?? json['plan_id'] as String?,
       dayNumber: (json['dayNumber'] as num?)?.toInt() ??
           ((json['day_offset'] as num?) != null

@@ -78,8 +78,10 @@ class CareTasksNotifier extends StateNotifier<CareTasksState> {
     required String residentId,
   })  : _repository = repository,
         _residentId = residentId,
-        super(const CareTasksState(isLoading: true)) {
-    loadTasks();
+        super(CareTasksState(isLoading: residentId.isNotEmpty)) {
+    if (_residentId.isNotEmpty) {
+      loadTasks();
+    }
   }
 
   @override
@@ -92,6 +94,10 @@ class CareTasksNotifier extends StateNotifier<CareTasksState> {
   }
 
   Future<void> loadTasks() async {
+    if (_residentId.isEmpty) {
+      state = const CareTasksState(isLoading: false);
+      return;
+    }
     final loadToken = ++_loadTasksToken;
     state = state.copyWith(isLoading: true);
     try {
@@ -116,6 +122,8 @@ class CareTasksNotifier extends StateNotifier<CareTasksState> {
   }
 
   Future<void> addTask(CareTask task) async {
+    if (_residentId.isEmpty) return;
+    ++_loadTasksToken;
     final created = await _repository.createTask(_residentId, task);
     if (!mounted) return;
     state = state.copyWith(tasks: [...state.tasks, created]);
@@ -128,6 +136,8 @@ class CareTasksNotifier extends StateNotifier<CareTasksState> {
     String? note,
     String? skipReason,
   }) async {
+    if (_residentId.isEmpty) return;
+    ++_loadTasksToken;
     final updated = await _repository.updateTaskStatus(
       residentId: _residentId,
       taskId: taskId,
@@ -250,9 +260,9 @@ class CareTasksNotifier extends StateNotifier<CareTasksState> {
         sharedCompleter.complete(plan);
       }
       return plan;
-    } catch (e, st) {
+    } catch (_) {
       if (sharedCompleter != null && !sharedCompleter.isCompleted) {
-        sharedCompleter.completeError(e, st);
+        sharedCompleter.complete(null);
       }
       rethrow;
     }
@@ -340,6 +350,14 @@ class CareTasksNotifier extends StateNotifier<CareTasksState> {
     );
   }
 
+  void stageAppliedPlanForRefinement(RegimenPlan plan) {
+    state = state.copyWith(
+      activePreviewPlan: plan,
+      generationPhase: RegimenGenerationPhase.idle,
+      clearError: true,
+    );
+  }
+
   void clearPreview() {
     state = state.copyWith(
       clearPreviewPlan: true,
@@ -352,6 +370,7 @@ class CareTasksNotifier extends StateNotifier<CareTasksState> {
 final careTasksProvider =
     StateNotifierProvider<CareTasksNotifier, CareTasksState>((ref) {
   final repo = ref.watch(careTasksRepositoryProvider);
-  final residentId = ref.watch(residentProvider.select((r) => r.id));
+  final residentId =
+      ref.watch(activeResidentProvider.select((r) => r?.id)) ?? '';
   return CareTasksNotifier(repository: repo, residentId: residentId);
 });

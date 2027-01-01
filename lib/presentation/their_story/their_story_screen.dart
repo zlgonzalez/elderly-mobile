@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../family_portal/resident_provider.dart';
+import '../shared/no_residents_empty_state.dart';
 import 'widgets/life_portrait_card.dart';
 import 'widgets/milestone_timeline.dart';
 
@@ -12,7 +13,25 @@ class TheirStoryScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final resident = ref.watch(residentProvider);
+    final resident = ref.watch(activeResidentProvider);
+    if (resident == null) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          title: const Text('Their Story'),
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+        ),
+        body: SafeArea(
+          child: NoResidentsEmptyState(
+            onRefresh: () =>
+                ref.read(residentRosterProvider.notifier).refresh(),
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       backgroundColor: AppColors.background,

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../domain/entities/vital_sign.dart';
 import '../family_portal/resident_provider.dart';
+import '../shared/no_residents_empty_state.dart';
 import '../shared/resident_header.dart';
 import '../shared/ask_kubo_floating_button.dart';
 import 'health_vitals_provider.dart';
@@ -16,7 +17,25 @@ class HealthVitalsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final resident = ref.watch(residentProvider);
+    final resident = ref.watch(activeResidentProvider);
+    if (resident == null) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: SafeArea(
+          child: Column(
+            children: [
+              const ResidentHeader(activeTabIndex: 4),
+              Expanded(
+                child: NoResidentsEmptyState(
+                  onRefresh: () =>
+                      ref.read(residentRosterProvider.notifier).refresh(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final vitalsState = ref.watch(healthVitalsProvider);
 
     return Scaffold(

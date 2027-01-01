@@ -47,7 +47,7 @@ class UserProfile {
       role: role,
       relation: json['relation'] as String? ?? 'Family Member',
       phone: json['phone'] as String? ?? '',
-      linkedResidentId: json['linkedResidentId'] as String? ?? 'res_margaret',
+      linkedResidentId: json['linkedResidentId'] as String? ?? '',
     );
   }
 }

@@ -61,7 +61,7 @@ class MoodEntry {
   factory MoodEntry.fromJson(Map<String, dynamic> json) {
     return MoodEntry(
       id: json['id'] as String,
-      residentId: json['residentId'] as String? ?? 'res_margaret',
+      residentId: json['residentId'] as String? ?? '',
       mood: MoodType.fromString(json['mood'] as String? ?? 'happy'),
       timestamp: json['timestamp'] != null
           ? DateTime.parse(json['timestamp'] as String)
