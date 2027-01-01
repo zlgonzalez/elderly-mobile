@@ -134,12 +134,23 @@ class ApiClient {
           ? _resolvedLocalBaseUrl!
           : baseUrl;
 
-  void setAuthToken(String token, {String? refreshToken}) {
+  void setAuthToken(
+    String token, {
+    String? refreshToken,
+    bool isNewSession = false,
+  }) {
+    if (isNewSession) {
+      _sessionEpoch++;
+      _refreshInFlight = null;
+    }
     _authToken = token;
     _sharedAuthToken = token;
     if (refreshToken != null) {
       _refreshToken = refreshToken;
       _sharedRefreshToken = refreshToken;
+    } else if (isNewSession) {
+      _refreshToken = null;
+      _sharedRefreshToken = null;
     }
   }
 
@@ -160,8 +171,12 @@ class ApiClient {
   }
 
   void setActiveInstitutionId(String? institutionId) {
-    _activeInstitutionId = institutionId;
-    _sharedInstitutionId = institutionId;
+    final normalized =
+        (institutionId != null && institutionId.trim().isNotEmpty)
+            ? institutionId.trim()
+            : null;
+    _activeInstitutionId = normalized;
+    _sharedInstitutionId = normalized;
   }
 
   Map<String, String> get _headers {
@@ -213,6 +228,12 @@ class ApiClient {
 
   Uri _buildUri(String endpoint,
       [Map<String, dynamic>? queryParameters, String? overrideBaseUrl]) {
+    if (endpoint.contains('..')) {
+      throw const ApiException(
+        statusCode: 400,
+        message: 'Invalid request path.',
+      );
+    }
     final targetBase = overrideBaseUrl ?? _effectiveBaseUrl;
     final cleanBase = targetBase.endsWith('/')
         ? targetBase.substring(0, targetBase.length - 1)
@@ -220,6 +241,12 @@ class ApiClient {
     final cleanEndpoint = endpoint.startsWith('/') ? endpoint : '/$endpoint';
     final fullUrl = '$cleanBase$cleanEndpoint';
     final uri = Uri.parse(fullUrl);
+    if (uri.pathSegments.any((seg) => seg == '..')) {
+      throw const ApiException(
+        statusCode: 400,
+        message: 'Invalid request path.',
+      );
+    }
     if (queryParameters != null && queryParameters.isNotEmpty) {
       final stringParams =
           queryParameters.map((k, v) => MapEntry(k, v.toString()));
@@ -279,8 +306,10 @@ class ApiClient {
   }
 
   void _triggerUnauthorized(int epochAtRequest) {
-    // Only trigger unauthorized callback once per session epoch.
-    if (_lastUnauthorizedEpoch == epochAtRequest) {
+    // Only trigger unauthorized callback once per active session epoch.
+    // Never wipe a newer session if this 401 belongs to a stale epoch.
+    if (epochAtRequest != _sessionEpoch ||
+        _lastUnauthorizedEpoch == epochAtRequest) {
       return;
     }
     _lastUnauthorizedEpoch = epochAtRequest;
@@ -290,9 +319,15 @@ class ApiClient {
 
   /// Tests reachability of a candidate base URL (or this client's `baseUrl`)
   /// by sending a GET request to `/auth/demo-accounts` within the request timeout.
-  Future<ConnectionTestResult> testConnection([String? candidateBaseUrl]) async {
+  Future<ConnectionTestResult> testConnection(
+    [String? candidateBaseUrl, bool? requireHttps]
+  ) async {
     final rawTarget = candidateBaseUrl ?? baseUrl;
-    final validationError = AppConfig.validateBaseUrl(rawTarget);
+    final enforceHttps = requireHttps ?? !kDebugMode;
+    final validationError = AppConfig.validateBaseUrl(
+      rawTarget,
+      requireHttps: enforceHttps,
+    );
     if (validationError != null) {
       return ConnectionTestResult(
         isSuccess: false,
@@ -356,6 +391,15 @@ class ApiClient {
     try {
       final response = await send(_headers).timeout(timeout);
       if (response.statusCode == 401 && !_isAuthBypassEndpoint(endpoint)) {
+        // Stale-epoch 401: session already changed while this request was in flight.
+        // Never refresh or replay User A's request under User B's credentials.
+        if (epochAtRequest != _sessionEpoch) {
+          throw const ApiException(
+            statusCode: 401,
+            message: 'Session changed while request was in flight.',
+          );
+        }
+
         // If another request already rotated the token while this one was in flight,
         // retry directly with the rotated token instead of triggering a duplicate refresh.
         if (_sharedAuthToken != null &&
@@ -370,6 +414,12 @@ class ApiClient {
         }
 
         final refreshed = await _attemptTokenRefresh();
+        if (epochAtRequest != _sessionEpoch) {
+          throw const ApiException(
+            statusCode: 401,
+            message: 'Session changed while request was in flight.',
+          );
+        }
         if (refreshed) {
           final retryResponse = await send(_headers).timeout(timeout);
           if (retryResponse.statusCode == 401) {

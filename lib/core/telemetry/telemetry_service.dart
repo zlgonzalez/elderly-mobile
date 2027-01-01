@@ -17,7 +17,7 @@ class TelemetryService {
     sanitizer = PIISanitizer();
   }
 
-  late final TelemetryConfigManager configManager;
+  late TelemetryConfigManager configManager;
   late final BoundedRingBuffer buffer;
   PIISanitizer sanitizer = PIISanitizer();
   BatchDispatcher? dispatcher;
@@ -53,7 +53,7 @@ class TelemetryService {
     if (_initialized) return;
     _initialized = true;
 
-    final isRelease = releaseModeOverride ?? kReleaseMode;
+    final isRelease = releaseModeOverride ?? !kDebugMode;
     final cleanUrl = ingestionUrl.trim();
     final cleanKey = appKey.trim();
     final cleanSalt = privacySalt.trim();
@@ -146,9 +146,10 @@ class TelemetryService {
   void dispose() {
     _crashInterceptor?.dispose();
     _crashInterceptor = null;
-    dispatcher?.stop();
+    dispatcher?.dispose();
     dispatcher = null;
     configManager.dispose();
+    configManager = TelemetryConfigManager();
     _initialized = false;
   }
 
@@ -156,7 +157,7 @@ class TelemetryService {
   void resetForTesting() {
     _crashInterceptor?.dispose();
     _crashInterceptor = null;
-    dispatcher?.stop();
+    dispatcher?.dispose();
     dispatcher = null;
     _stagedEvents.clear();
     buffer.clear();

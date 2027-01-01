@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:elderly_mobile/data/fixtures/resident_fixtures.dart';
 import 'package:elderly_mobile/data/repositories/caregiver_access_repository.dart';
+import 'package:elderly_mobile/data/repositories/mock_auth_repository.dart';
 import 'package:elderly_mobile/data/repositories/mock_caregiver_access_repository.dart';
 import 'package:elderly_mobile/data/repositories/mock_resident_repository.dart';
 import 'package:elderly_mobile/data/repositories/resident_repository.dart';
 import 'package:elderly_mobile/domain/entities/caregiver_access.dart';
+import 'package:elderly_mobile/domain/entities/user_profile.dart';
+import 'package:elderly_mobile/presentation/auth/auth_provider.dart';
 import 'package:elderly_mobile/presentation/residents/family_caregivers_screen.dart';
 import 'package:elderly_mobile/presentation/residents/find_resident_screen.dart';
 
@@ -20,6 +24,13 @@ void main() {
       ProviderScope(
         overrides: [
           caregiverAccessRepositoryProvider.overrideWithValue(accessRepo),
+          residentRepositoryProvider.overrideWithValue(
+            MockResidentRepository(
+              initialResidents: [
+                ResidentFixtures.margaretThompson.copyWith(id: 'pat-1'),
+              ],
+            ),
+          ),
           residentRepositoryProvider.overrideWithValue(residentRepo),
         ],
         child: const MaterialApp(home: FindResidentScreen()),
@@ -84,7 +95,30 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          authProvider.overrideWith(
+            (_) => AuthNotifier(
+              MockAuthRepository(),
+              const AuthState(
+                user: UserProfile(
+                  id: 'fam-1',
+                  username: 'sarah',
+                  fullName: 'Sarah Thompson',
+                  role: UserRole.familyMember,
+                  relation: 'Daughter',
+                  phone: '555-0100',
+                  linkedResidentId: 'pat-1',
+                ),
+              ),
+            ),
+          ),
           caregiverAccessRepositoryProvider.overrideWithValue(accessRepo),
+          residentRepositoryProvider.overrideWithValue(
+            MockResidentRepository(
+              initialResidents: [
+                ResidentFixtures.margaretThompson.copyWith(id: 'pat-1'),
+              ],
+            ),
+          ),
         ],
         child: const MaterialApp(
           home: FamilyCaregiversScreen(patientId: 'pat-1'),

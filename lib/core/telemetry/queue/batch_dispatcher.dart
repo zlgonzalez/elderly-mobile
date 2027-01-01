@@ -22,10 +22,13 @@ class BatchDispatcher {
   final String appKey;
   final String Function()? authTokenProvider;
   final http.Client _httpClient;
+  final bool _ownsHttpClient;
   final Random _random;
 
   Timer? _flushTimer;
+  StreamSubscription<dynamic>? _configSub;
   bool _isFlushing = false;
+  bool _isStopped = false;
   bool isWifi = true;
   int _retryAttempt = 0;
   DateTime? _backoffUntil;
@@ -39,15 +42,33 @@ class BatchDispatcher {
     http.Client? httpClient,
     Random? random,
   })  : _httpClient = httpClient ?? http.Client(),
-        _random = random ?? Random();
+        _ownsHttpClient = httpClient == null,
+        _random = random ?? Random.secure();
 
   void start() {
+    _isStopped = false;
+    _configSub?.cancel();
+    _configSub = configManager.onConfigChanged.listen((_) {
+      if (!_isStopped) {
+        _schedulePeriodicFlush();
+      }
+    });
     _schedulePeriodicFlush();
   }
 
   void stop() {
+    _isStopped = true;
     _flushTimer?.cancel();
     _flushTimer = null;
+    _configSub?.cancel();
+    _configSub = null;
+  }
+
+  void dispose() {
+    stop();
+    if (_ownsHttpClient) {
+      _httpClient.close();
+    }
   }
 
   void onEventEnqueued() {
@@ -66,7 +87,7 @@ class BatchDispatcher {
   }
 
   Future<bool> flush() async {
-    if (_isFlushing || buffer.isEmpty) {
+    if (_isStopped || _isFlushing || buffer.isEmpty) {
       return false;
     }
 
@@ -136,11 +157,13 @@ class BatchDispatcher {
       headers['Authorization'] = 'Bearer $token';
     }
 
-    final response = await _httpClient.post(
-      Uri.parse(ingestionUrl),
-      headers: headers,
-      body: compressedBytes,
-    );
+    final response = await _httpClient
+        .post(
+          Uri.parse(ingestionUrl),
+          headers: headers,
+          body: compressedBytes,
+        )
+        .timeout(const Duration(seconds: 15));
 
     if (response.statusCode == 202) {
       return true;
@@ -161,8 +184,12 @@ class BatchDispatcher {
     // Exponential backoff: base 2s, max 120s + random jitter up to 1000ms
     final baseSeconds = min(120, 2 * pow(2, min(_retryAttempt, 6)).toInt());
     final jitterMs = _random.nextInt(1000);
-    _backoffUntil = DateTime.now().add(
+    final computed = DateTime.now().add(
       Duration(seconds: baseSeconds, milliseconds: jitterMs),
     );
+    // Preserve longer server-mandated Retry-After deadlines (e.g. HTTP 429).
+    if (_backoffUntil == null || computed.isAfter(_backoffUntil!)) {
+      _backoffUntil = computed;
+    }
   }
 }

@@ -3,16 +3,7 @@ import '../../domain/entities/regimen_plan.dart';
 import '../../domain/entities/resident.dart';
 import '../fixtures/resident_fixtures.dart';
 import 'care_tasks_repository.dart';
-
-class RegimenGateException implements Exception {
-  final int statusCode;
-  final String message;
-
-  const RegimenGateException(this.statusCode, this.message);
-
-  @override
-  String toString() => message;
-}
+export 'care_tasks_repository.dart' show RegimenGateException;
 
 // [MICROSERVICE_INTEGRATION_POINT]: CareService - Mock Implementation
 // Simulates /api/v1/activities endpoints locally when offline or in demo mode.

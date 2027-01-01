@@ -4,6 +4,19 @@ enum MealType {
   dinner,
   snack;
 
+  String get label {
+    switch (this) {
+      case MealType.breakfast:
+        return 'Breakfast';
+      case MealType.lunch:
+        return 'Lunch';
+      case MealType.dinner:
+        return 'Dinner';
+      case MealType.snack:
+        return 'Snack';
+    }
+  }
+
   String get displayName {
     switch (this) {
       case MealType.breakfast:
@@ -153,7 +166,7 @@ class MealLog {
   factory MealLog.fromJson(Map<String, dynamic> json) {
     return MealLog(
       id: json['id'] as String,
-      residentId: json['residentId'] as String? ?? 'res_margaret',
+      residentId: json['residentId'] as String? ?? '',
       mealType: MealType.fromString(json['mealType'] as String? ?? 'breakfast'),
       timestamp: json['timestamp'] != null
           ? DateTime.parse(json['timestamp'] as String)

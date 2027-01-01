@@ -5,7 +5,9 @@ import '../../core/theme/app_colors.dart';
 import '../../domain/entities/memory_item.dart';
 import '../../domain/entities/user_profile.dart';
 import '../auth/auth_provider.dart';
+import '../health_vitals/meal_tracker_provider.dart';
 import '../memory_box/memory_box_provider.dart';
+import '../mood_journal/mood_journal_provider.dart';
 import '../notifications/notifications_provider.dart';
 import '../shared/no_residents_empty_state.dart';
 import '../shared/resident_header.dart';
@@ -36,6 +38,11 @@ class FamilyPortalScreen extends ConsumerWidget {
       notificationsProvider.select((s) => s.pendingFamilyAccessRequests),
     );
     final memoryState = ref.watch(memoryBoxProvider);
+    final mealState = ref.watch(mealTrackerProvider);
+    final moodState = ref.watch(moodJournalProvider);
+    final lowIntakeMeal =
+        mealState.todayMeals.where((m) => m.isLowIntake).firstOrNull;
+    final latestMood = moodState.latest;
     final MemoryItem? latestMemory = memoryState.memories.isEmpty
         ? null
         : memoryState.memories.reduce(
@@ -139,69 +146,83 @@ class FamilyPortalScreen extends ConsumerWidget {
                             ),
                           ),
                         ),
-                    // Active wellbeing alert banner (FR-015)
-                    WellbeingAlertBanner(
-                      title: 'Lunch Intake Alert (50% Eaten)',
-                      message: 'Margaret only consumed half of vegetable soup & toast at 12:15 PM.',
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Navigating to Meal Tracker in Health tab.')),
-                        );
-                      },
-                    ),
-
-                    // Recent Mood Status Card
-                    Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.borderLight),
+                    // Dynamic wellbeing alert banner bound to active resident's low-intake meal
+                    if (lowIntakeMeal != null)
+                      WellbeingAlertBanner(
+                        title:
+                            '${lowIntakeMeal.mealType.label} Intake Alert (${lowIntakeMeal.actualIntakePercent}% Eaten)',
+                        message:
+                            '${resident.name} consumed ${lowIntakeMeal.actualIntakePercent}% of ${lowIntakeMeal.items.isNotEmpty ? lowIntakeMeal.items.map((i) => i.name).join(' & ') : 'their meal'}.',
+                        onTap: () => context.go('/health'),
                       ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceVariant,
-                              borderRadius: BorderRadius.circular(12),
+
+                    // Recent Mood Status Card (bound dynamically to active resident's mood journal)
+                    InkWell(
+                      onTap: () => context.go('/mood'),
+                      borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 6),
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppColors.borderLight),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceVariant,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                latestMood?.mood.emoji ?? '☀️',
+                                style: const TextStyle(fontSize: 24),
+                              ),
                             ),
-                            child: const Text('☀️', style: TextStyle(fontSize: 24)),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Recent Mood',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textSecondary,
-                                    fontWeight: FontWeight.w500,
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Recent Mood',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.textSecondary,
+                                      fontWeight: FontWeight.w500,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Calm & Content',
-                                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                ),
-                                const SizedBox(height: 2),
-                                const Text(
-                                  'Logged today by Sarah Thompson',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.textMuted,
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    latestMood?.mood.label ??
+                                        'No mood logged yet',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    latestMood != null
+                                        ? 'Logged by ${latestMood.recordedBy}'
+                                        : 'Tap to log a mood check-in',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          const Icon(Icons.arrow_forward_ios, size: 14, color: AppColors.textMuted),
-                        ],
+                            const Icon(Icons.arrow_forward_ios,
+                                size: 14, color: AppColors.textMuted),
+                          ],
+                        ),
                       ),
                     ),
 

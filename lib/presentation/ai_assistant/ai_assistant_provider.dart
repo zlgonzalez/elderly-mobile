@@ -37,14 +37,28 @@ class AiAssistantState {
 class AiAssistantNotifier extends StateNotifier<AiAssistantState> {
   final AiAssistantRepository _repository;
   final String _residentName;
+  final String _residentContextId;
+  StreamSubscription<String>? _activeStreamSub;
+  int _streamToken = 0;
 
   AiAssistantNotifier({
     required AiAssistantRepository repository,
     required String residentName,
+    String? residentId,
   })  : _repository = repository,
         _residentName = residentName,
+        _residentContextId =
+            (residentId != null && residentId.isNotEmpty) ? residentId : residentName,
         super(const AiAssistantState()) {
     _initWelcome();
+  }
+
+  @override
+  void dispose() {
+    _streamToken++;
+    _activeStreamSub?.cancel();
+    _activeStreamSub = null;
+    super.dispose();
   }
 
   void _initWelcome() {
@@ -62,7 +76,14 @@ class AiAssistantNotifier extends StateNotifier<AiAssistantState> {
 
   Future<void> sendMessage(String text, {String? contextScreen}) async {
     final trimmed = text.trim();
-    if (trimmed.isEmpty || state.isGenerating) return;
+    if (trimmed.isEmpty || state.isGenerating || !mounted) return;
+
+    if (_activeStreamSub != null) {
+      await _activeStreamSub!.cancel();
+      _activeStreamSub = null;
+      if (!mounted) return;
+    }
+    final token = ++_streamToken;
 
     final userMsg = AiMessage(
       id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
@@ -87,42 +108,76 @@ class AiAssistantNotifier extends StateNotifier<AiAssistantState> {
       isGenerating: true,
     );
 
+    final completer = Completer<void>();
+    final buffer = StringBuffer();
+
     try {
-      final buffer = StringBuffer();
       final stream = _repository.streamResponse(
         trimmed,
-        residentContext: _residentName,
+        residentContext: _residentContextId,
         screenContext: contextScreen,
       );
 
-      await for (final chunk in stream) {
-        buffer.write(chunk);
-        final currentContent = buffer.toString();
+      _activeStreamSub = stream.listen(
+        (chunk) {
+          if (!mounted || token != _streamToken) return;
+          buffer.write(chunk);
+          final currentContent = buffer.toString();
 
-        final updatedList = state.messages.map((m) {
-          if (m.id == assistantMsgId) {
-            return m.copyWith(content: currentContent);
+          final updatedList = state.messages.map((m) {
+            if (m.id == assistantMsgId) {
+              return m.copyWith(content: currentContent);
+            }
+            return m;
+          }).toList();
+
+          state = state.copyWith(messages: updatedList);
+        },
+        onError: (_) {
+          _activeStreamSub = null;
+          if (!mounted || token != _streamToken) {
+            if (!completer.isCompleted) completer.complete();
+            return;
           }
-          return m;
-        }).toList();
+          final errorList = state.messages.map((m) {
+            if (m.id == assistantMsgId) {
+              return m.copyWith(
+                content:
+                    'I apologize, but I encountered an issue. In Montessori care, focusing on calm presence and comfort is always the best path.',
+                isStreaming: false,
+              );
+            }
+            return m;
+          }).toList();
+          state = state.copyWith(messages: errorList, isGenerating: false);
+          if (!completer.isCompleted) completer.complete();
+        },
+        onDone: () {
+          _activeStreamSub = null;
+          if (!mounted || token != _streamToken) {
+            if (!completer.isCompleted) completer.complete();
+            return;
+          }
+          final finalList = state.messages.map((m) {
+            if (m.id == assistantMsgId) {
+              return m.copyWith(isStreaming: false);
+            }
+            return m;
+          }).toList();
+          state = state.copyWith(messages: finalList, isGenerating: false);
+          if (!completer.isCompleted) completer.complete();
+        },
+        cancelOnError: true,
+      );
 
-        state = state.copyWith(messages: updatedList);
-      }
-
-      // Finish streaming
-      final finalList = state.messages.map((m) {
-        if (m.id == assistantMsgId) {
-          return m.copyWith(isStreaming: false);
-        }
-        return m;
-      }).toList();
-
-      state = state.copyWith(messages: finalList, isGenerating: false);
-    } catch (e) {
+      await completer.future;
+    } catch (_) {
+      if (!mounted || token != _streamToken) return;
       final errorList = state.messages.map((m) {
         if (m.id == assistantMsgId) {
           return m.copyWith(
-            content: 'I apologize, but I encountered an issue. In Montessori care, focusing on calm presence and comfort is always the best path.',
+            content:
+                'I apologize, but I encountered an issue. In Montessori care, focusing on calm presence and comfort is always the best path.',
             isStreaming: false,
           );
         }
@@ -133,12 +188,21 @@ class AiAssistantNotifier extends StateNotifier<AiAssistantState> {
   }
 
   void clearHistory() {
+    _streamToken++;
+    _activeStreamSub?.cancel();
+    _activeStreamSub = null;
+    if (!mounted) return;
+    state = state.copyWith(isGenerating: false);
     _initWelcome();
   }
 }
 
 final aiAssistantProvider = StateNotifierProvider<AiAssistantNotifier, AiAssistantState>((ref) {
   final repo = ref.watch(aiAssistantRepositoryProvider);
-  final resident = ref.watch(residentProvider);
-  return AiAssistantNotifier(repository: repo, residentName: resident.fullName);
+  final resident = ref.watch(activeResidentProvider);
+  return AiAssistantNotifier(
+    repository: repo,
+    residentName: resident?.fullName ?? 'your loved one',
+    residentId: resident?.id,
+  );
 });

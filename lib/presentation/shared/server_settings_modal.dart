@@ -5,7 +5,6 @@ import '../../core/config/app_config.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../auth/auth_provider.dart';
-import '../family_portal/resident_provider.dart';
 
 class ServerSettingsModal extends ConsumerStatefulWidget {
   /// Optional override callback for connection testing (useful in widget tests).
@@ -79,7 +78,9 @@ class _ServerSettingsModalState extends ConsumerState<ServerSettingsModal> {
 
   Future<void> _handleTestConnection() async {
     final input = _urlController.text.trim();
-    final error = AppConfig.validateBaseUrl(input);
+    final config = ref.read(appConfigProvider);
+    final requireHttps = config.environment.requiresHttps;
+    final error = AppConfig.validateBaseUrl(input, requireHttps: requireHttps);
     if (error != null) {
       setState(() {
         _validationError = error;
@@ -97,7 +98,9 @@ class _ServerSettingsModalState extends ConsumerState<ServerSettingsModal> {
     final tester = widget.onTestConnection;
     final result = tester != null
         ? await tester(input)
-        : await ref.read(apiClientProvider).testConnection(input);
+        : await ref
+            .read(apiClientProvider)
+            .testConnection(input, requireHttps);
 
     if (!mounted) return;
     setState(() {
@@ -130,13 +133,13 @@ class _ServerSettingsModalState extends ConsumerState<ServerSettingsModal> {
       });
       return;
     }
+    if (!mounted) return;
     // FR-006: Clear all auth tokens immediately when base URL changes in debug builds.
     ApiClient.clearSharedSession();
     await ref.read(authProvider.notifier).clearLocalSession();
-    ref.invalidate(demoAccountsProvider);
-    await ref.read(residentProvider.notifier).refreshCurrentResident();
-
     if (!mounted) return;
+    ref.invalidate(demoAccountsProvider);
+
     Navigator.of(context).pop();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -149,13 +152,13 @@ class _ServerSettingsModalState extends ConsumerState<ServerSettingsModal> {
   Future<void> _handleReset() async {
     ApiClient.clearSharedSession();
     await ref.read(authProvider.notifier).clearLocalSession();
+    if (!mounted) return;
     await ref.read(appConfigProvider.notifier).resetBaseUrl();
+    if (!mounted) return;
     final updatedConfig = ref.read(appConfigProvider);
     _urlController.text = updatedConfig.apiBaseUrl;
     ref.invalidate(demoAccountsProvider);
-    await ref.read(residentProvider.notifier).refreshCurrentResident();
 
-    if (!mounted) return;
     setState(() {
       _validationError = null;
       _testResult = null;

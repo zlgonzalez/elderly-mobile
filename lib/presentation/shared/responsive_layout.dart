@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../core/router/app_router.dart';
+import '../../core/router/navigator_keys.dart';
 import '../../data/repositories/care_tasks_repository.dart';
 import '../../domain/entities/regimen_plan.dart';
-import '../../main.dart';
+import '../auth/auth_provider.dart';
 import '../care_tasks/care_tasks_provider.dart';
 import '../care_tasks/regimen_batch_provider.dart';
 import '../care_tasks/widgets/regimen_preview_sheet.dart';
 import '../family_portal/resident_provider.dart';
+import '../notifications/notifications_provider.dart';
 import 'sidebar_nav.dart';
 
 class ResponsiveLayout extends ConsumerStatefulWidget {
@@ -31,28 +32,47 @@ class _ResponsiveLayoutState extends ConsumerState<ResponsiveLayout>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final residentId = ref.read(residentProvider).id;
-      ref.read(regimenBatchProvider.notifier).refreshActiveJob(residentId);
+      final residentId = ref.read(activeResidentProvider)?.id;
+      if (residentId != null && residentId.isNotEmpty) {
+        ref.read(regimenBatchProvider.notifier).refreshActiveJob(residentId);
+      }
     });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    rootScaffoldMessengerKey.currentState?.hideCurrentSnackBar();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted) {
-      final residentId = ref.read(residentProvider).id;
-      ref.read(regimenBatchProvider.notifier).refreshActiveJob(residentId);
+    if (!mounted) return;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      ref.read(regimenBatchProvider.notifier).pausePolling();
+      return;
+    }
+    if (state == AppLifecycleState.resumed) {
+      ref.read(regimenBatchProvider.notifier).resumePolling();
+      if (ref.read(authProvider).isAuthenticated) {
+        ref.read(residentRosterProvider.notifier).refresh();
+        ref.read(notificationsProvider.notifier).refresh();
+        final residentId = ref.read(activeResidentProvider)?.id;
+        if (residentId != null && residentId.isNotEmpty) {
+          ref.read(regimenBatchProvider.notifier).refreshActiveJob(residentId);
+        }
+      }
     }
   }
 
   Future<void> _openBatchPreview(RegimenBatchCompletionEvent event) async {
-    if (ref.read(residentProvider).id != event.residentId) {
+    if (!mounted) return;
+    if (ref.read(activeResidentProvider)?.id != event.residentId) {
       await ref.read(residentProvider.notifier).selectById(event.residentId);
+      if (!mounted) return;
     }
     widget.navigationShell.goBranch(3);
 
@@ -61,6 +81,7 @@ class _ResponsiveLayoutState extends ConsumerState<ResponsiveLayout>
       await ref
           .read(regimenBatchProvider.notifier)
           .refreshActiveJob(event.residentId);
+      if (!mounted) return;
       plan = ref
           .read(regimenBatchProvider)
           .jobForResident(event.residentId)
@@ -70,11 +91,12 @@ class _ResponsiveLayoutState extends ConsumerState<ResponsiveLayout>
           final hydrated = await ref
               .read(careTasksRepositoryProvider)
               .getBatchJob(event.residentId, event.job.id);
+          if (!mounted) return;
           plan = hydrated.plan;
         } catch (_) {}
       }
     }
-    if (plan == null) return;
+    if (plan == null || !mounted) return;
     ref.read(careTasksProvider.notifier).setPreviewPlanFromBatch(plan);
 
     final navContext = rootNavigatorKey.currentContext;
@@ -119,10 +141,12 @@ class _ResponsiveLayoutState extends ConsumerState<ResponsiveLayout>
           action: SnackBarAction(
             label: 'Open Tasks',
             onPressed: () async {
-              if (ref.read(residentProvider).id != event.residentId) {
+              if (!mounted) return;
+              if (ref.read(activeResidentProvider)?.id != event.residentId) {
                 await ref
                     .read(residentProvider.notifier)
                     .selectById(event.residentId);
+                if (!mounted) return;
               }
               widget.navigationShell.goBranch(3);
             },
@@ -134,10 +158,10 @@ class _ResponsiveLayoutState extends ConsumerState<ResponsiveLayout>
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<String>(
-      residentProvider.select((r) => r.id),
+    ref.listen<String?>(
+      activeResidentProvider.select((r) => r?.id),
       (prev, next) {
-        if (prev != next) {
+        if (prev != next && next != null && next.isNotEmpty) {
           ref.read(regimenBatchProvider.notifier).refreshActiveJob(next);
         }
       },

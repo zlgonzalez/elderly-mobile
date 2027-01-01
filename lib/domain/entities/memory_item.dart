@@ -96,7 +96,7 @@ class MemoryItem {
   factory MemoryItem.fromJson(Map<String, dynamic> json) {
     return MemoryItem(
       id: json['id'] as String,
-      residentId: json['residentId'] as String? ?? 'res_margaret',
+      residentId: json['residentId'] as String? ?? '',
       format: MemoryFormat.fromString(json['format'] as String? ?? 'photo'),
       title: json['title'] as String,
       content: json['content'] as String?,

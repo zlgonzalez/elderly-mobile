@@ -27,7 +27,8 @@ class HttpNotificationRepository implements NotificationRepository {
 
   @override
   Future<void> markRead(String notificationId) async {
-    await _apiClient.post('/notifications/$notificationId/read');
+    final safeId = Uri.encodeComponent(notificationId);
+    await _apiClient.post('/notifications/$safeId/read');
   }
 
   @override

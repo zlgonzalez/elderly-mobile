@@ -40,6 +40,7 @@ class NotificationsState {
 class NotificationsNotifier extends StateNotifier<NotificationsState> {
   final NotificationRepository _repo;
   final bool _isAuthenticated;
+  int _loadToken = 0;
 
   NotificationsNotifier(this._repo, {required bool isAuthenticated})
       : _isAuthenticated = isAuthenticated,
@@ -51,17 +52,18 @@ class NotificationsNotifier extends StateNotifier<NotificationsState> {
 
   Future<void> refresh() async {
     if (!mounted) return;
+    final token = ++_loadToken;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final res = await _repo.listNotifications(limit: 50);
-      if (!mounted) return;
+      if (!mounted || token != _loadToken) return;
       state = state.copyWith(
         items: res.notifications,
         unreadCount: res.unreadCount,
         isLoading: false,
       );
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || token != _loadToken) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: 'Could not load notifications right now.',
@@ -71,15 +73,20 @@ class NotificationsNotifier extends StateNotifier<NotificationsState> {
 
   Future<void> markRead(String notificationId) async {
     try {
+      final wasUnread =
+          state.items.any((n) => n.id == notificationId && n.isUnread);
       await _repo.markRead(notificationId);
       if (!mounted) return;
+      ++_loadToken;
       final now = DateTime.now().toUtc();
       final updated = state.items
           .map((n) =>
               n.id == notificationId && n.isUnread ? n.copyWith(readAt: now) : n)
           .toList();
-      final unread = updated.where((n) => n.isUnread).length;
-      state = state.copyWith(items: updated, unreadCount: unread);
+      final nextUnread = wasUnread
+          ? (state.unreadCount > 0 ? state.unreadCount - 1 : 0)
+          : state.unreadCount;
+      state = state.copyWith(items: updated, unreadCount: nextUnread);
     } catch (_) {}
   }
 
@@ -87,6 +94,7 @@ class NotificationsNotifier extends StateNotifier<NotificationsState> {
     try {
       await _repo.markAllRead();
       if (!mounted) return;
+      ++_loadToken;
       final now = DateTime.now().toUtc();
       final updated = state.items
           .map((n) => n.isUnread ? n.copyWith(readAt: now) : n)
@@ -98,10 +106,10 @@ class NotificationsNotifier extends StateNotifier<NotificationsState> {
 
 final notificationsProvider =
     StateNotifierProvider<NotificationsNotifier, NotificationsState>((ref) {
-  final authState = ref.watch(authProvider);
+  final userId = ref.watch(authProvider.select((s) => s.user?.id));
   final repo = ref.watch(notificationRepositoryProvider);
   return NotificationsNotifier(
     repo,
-    isAuthenticated: authState.user != null,
+    isAuthenticated: userId != null,
   );
 });

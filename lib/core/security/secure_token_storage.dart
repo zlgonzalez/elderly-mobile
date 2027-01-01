@@ -54,8 +54,9 @@ class AuthSessionTokens {
       refreshToken: json['refreshToken']?.toString(),
       institutionId: json['institutionId']?.toString(),
       userProfileJson: json['userProfileJson']?.toString(),
-      lastActivityEpochMs: (json['lastActivityEpochMs'] as num?)?.toInt() ??
-          DateTime.now().millisecondsSinceEpoch,
+      // Fail closed (0) when lastActivityEpochMs is missing so corrupted/tampered
+      // entries never bypass cold-start inactivity timeout checks.
+      lastActivityEpochMs: (json['lastActivityEpochMs'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -176,7 +177,15 @@ class FlutterSecureTokenStorage implements SecureTokenStorage {
           }
           try {
             await _storage.deleteAll();
-          } catch (_) {}
+          } catch (deleteAllError) {
+            if (kDebugMode) {
+              debugPrint(
+                  '[SecureTokenStorage] deleteAll failed, overwriting key with empty sentinel: $deleteAllError');
+            }
+            try {
+              await _storage.write(key: _sessionKey, value: '');
+            } catch (_) {}
+          }
         }
       });
 }

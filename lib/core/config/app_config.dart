@@ -105,7 +105,7 @@ enum AppEnvironment {
   }
 
   /// Whether this environment requires encrypted `https://` transport.
-  bool get requiresHttps => this != AppEnvironment.local || kReleaseMode;
+  bool get requiresHttps => this != AppEnvironment.local || !kDebugMode;
 }
 
 /// Centralized application configuration.
@@ -329,7 +329,7 @@ class AppConfig {
   ]) {
     const rawEnv = String.fromEnvironment('ENVIRONMENT', defaultValue: '');
     final activeEnv = overrideEnv ??
-        (rawEnv.isEmpty && kReleaseMode
+        (rawEnv.isEmpty && !kDebugMode
             ? AppEnvironment.production
             : AppEnvironment.fromString(rawEnv.isEmpty ? 'local' : rawEnv));
 
@@ -358,7 +358,7 @@ class AppConfig {
       'USE_MOCK_DATA',
       defaultValue: false,
     );
-    final effectiveUseMockData = kReleaseMode ? false : definedUseMockData;
+    final effectiveUseMockData = !kDebugMode ? false : definedUseMockData;
 
     const explicitAiUrl =
         String.fromEnvironment('AI_SERVICE_URL', defaultValue: '');

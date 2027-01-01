@@ -1,8 +1,9 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_config.dart';
+import 'navigator_keys.dart';
+export 'navigator_keys.dart' show rootNavigatorKey, rootScaffoldMessengerKey;
 import '../../presentation/auth/demo_login_screen.dart';
 import '../../presentation/auth/login_screen.dart';
 import '../../presentation/auth/caregiver_signup_screen.dart';
@@ -24,7 +25,10 @@ import '../../presentation/residents/family_caregivers_screen.dart';
 import '../../presentation/notifications/notifications_screen.dart';
 import '../../presentation/notifications/caregiver_request_review_screen.dart';
 
-final rootNavigatorKey = GlobalKey<NavigatorState>();
+final _safeRouteIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+
+bool _isSafeRouteId(String? value) =>
+    value != null && _safeRouteIdPattern.hasMatch(value);
 
 /// Holds a pending deep-link or mid-flow return path across login/session expiry (FR-015, FR-024a).
 final pendingReturnLocationProvider = StateProvider<String?>((ref) => null);
@@ -99,6 +103,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/residents/:patientId/caregivers',
         parentNavigatorKey: rootNavigatorKey,
+        redirect: (context, state) {
+          final id = state.pathParameters['patientId'];
+          return _isSafeRouteId(id) ? null : '/portal';
+        },
         builder: (context, state) => FamilyCaregiversScreen(
           patientId: state.pathParameters['patientId'] ?? '',
         ),
@@ -111,6 +119,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/caregiver-requests/:requestId',
         parentNavigatorKey: rootNavigatorKey,
+        redirect: (context, state) {
+          final id = state.pathParameters['requestId'];
+          return _isSafeRouteId(id) ? null : '/portal';
+        },
         builder: (context, state) => CaregiverRequestReviewScreen(
           requestId: state.pathParameters['requestId'] ?? '',
         ),
@@ -125,6 +137,8 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/portal',
                 builder: (context, state) => FamilyPortalScreen(
+                  onNavigateToActivities: () => context.go('/guide'),
+                  onNavigateToMemories: () => context.go('/memories'),
                   onAskKuboTap: () => AiAssistantDrawer.show(context,
                       contextScreen: 'Family Portal'),
                 ),

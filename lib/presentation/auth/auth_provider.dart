@@ -64,6 +64,7 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
 
 class AuthNotifier extends StateNotifier<AuthState> {
   final AuthRepository _repository;
+  int _authOpEpoch = 0;
 
   AuthNotifier(this._repository, [AuthState? initialState])
       : super(initialState ?? const AuthState()) {
@@ -85,11 +86,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// Hydrates a persisted session from secure storage on cold start,
   /// enforcing [inactivityTimeout] if provided.
   Future<bool> restoreSession({Duration? inactivityTimeout}) async {
+    final opEpoch = ++_authOpEpoch;
     try {
       final restored = await _repository.restoreSession(
         inactivityTimeout: inactivityTimeout,
       );
-      if (!mounted) return false;
+      if (!mounted || opEpoch != _authOpEpoch) return false;
       if (restored != null) {
         state = state.copyWith(
           user: restored,
@@ -109,8 +111,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   /// Invoked automatically when ApiClient encounters an unrecoverable 401.
   Future<void> handleUnauthorized() async {
+    final opEpoch = ++_authOpEpoch;
     await _repository.clearLocalSession();
-    if (!mounted) return;
+    if (!mounted || opEpoch != _authOpEpoch) return;
     state = const AuthState(
       errorMessage: 'Your session has expired. Please sign in again.',
     );
@@ -118,8 +121,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   /// Invoked automatically when caregiver inactivity timeout elapses.
   Future<void> logoutDueToInactivity() async {
+    final opEpoch = ++_authOpEpoch;
     await _repository.logout();
-    if (!mounted) return;
+    if (!mounted || opEpoch != _authOpEpoch) return;
     state = const AuthState(
       infoMessage:
           'You were signed out due to inactivity to protect resident privacy.',
@@ -128,33 +132,36 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   /// Clears local tokens/session without contacting the server (e.g., base URL change).
   Future<void> clearLocalSession() async {
+    final opEpoch = ++_authOpEpoch;
     await _repository.clearLocalSession();
-    if (!mounted) return;
+    if (!mounted || opEpoch != _authOpEpoch) return;
     state = const AuthState();
   }
 
   Future<bool> selectDemoProfile(String profileId) async {
+    final opEpoch = ++_authOpEpoch;
     state =
         state.copyWith(isLoading: true, errorMessage: null, infoMessage: null);
     try {
       final user = await _repository.selectDemoProfile(profileId);
-      if (!mounted) return false;
+      if (!mounted || opEpoch != _authOpEpoch) return false;
       state =
           state.copyWith(user: user, isLoading: false, clearPendingSignUp: true);
       return true;
     } catch (e) {
-      if (!mounted) return false;
+      if (!mounted || opEpoch != _authOpEpoch) return false;
       state = state.copyWith(isLoading: false, errorMessage: _cleanError(e));
       return false;
     }
   }
 
   Future<bool> login(String username, String password) async {
+    final opEpoch = ++_authOpEpoch;
     state =
         state.copyWith(isLoading: true, errorMessage: null, infoMessage: null);
     try {
       final user = await _repository.loginWithCredentials(username, password);
-      if (!mounted) return false;
+      if (!mounted || opEpoch != _authOpEpoch) return false;
       if (user != null) {
         state = state.copyWith(
             user: user, isLoading: false, clearPendingSignUp: true);
@@ -165,7 +172,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         return false;
       }
     } catch (e) {
-      if (!mounted) return false;
+      if (!mounted || opEpoch != _authOpEpoch) return false;
       state = state.copyWith(isLoading: false, errorMessage: _cleanError(e));
       return false;
     }
@@ -220,6 +227,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required String username,
     required String password,
   }) async {
+    final opEpoch = ++_authOpEpoch;
     state =
         state.copyWith(isLoading: true, errorMessage: null, infoMessage: null);
     try {
@@ -229,7 +237,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         username: username,
         password: password,
       );
-      if (!mounted) return false;
+      if (!mounted || opEpoch != _authOpEpoch) return false;
       state = state.copyWith(
         user: user,
         isLoading: false,
@@ -237,7 +245,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       );
       return true;
     } catch (e) {
-      if (!mounted) return false;
+      if (!mounted || opEpoch != _authOpEpoch) return false;
       state = state.copyWith(isLoading: false, errorMessage: _cleanError(e));
       return false;
     }
@@ -248,8 +256,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> logout() async {
+    final opEpoch = ++_authOpEpoch;
     await _repository.logout();
-    if (!mounted) return;
+    if (!mounted || opEpoch != _authOpEpoch) return;
     state = const AuthState();
   }
 

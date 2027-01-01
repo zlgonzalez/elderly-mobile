@@ -4,8 +4,21 @@ import '../../core/network/api_client.dart';
 import '../../domain/entities/care_task.dart';
 import '../../domain/entities/regimen_plan.dart';
 import '../../domain/entities/resident.dart';
+import '../../presentation/auth/auth_provider.dart';
 import 'http_care_tasks_repository.dart';
 import 'mock_care_tasks_repository.dart';
+
+/// Exception thrown when a clinical safety gate, low-score confirmation gate,
+/// or backend validation rejects a regimen operation.
+class RegimenGateException implements Exception {
+  final int statusCode;
+  final String message;
+
+  const RegimenGateException(this.statusCode, this.message);
+
+  @override
+  String toString() => message;
+}
 
 // [MICROSERVICE_INTEGRATION_POINT]: ActivityService - Activities & Tasks API
 // Contract: GET /api/v1/activities/agenda/today?patient_id={uuid}
@@ -68,6 +81,7 @@ abstract class CareTasksRepository {
 }
 
 final careTasksRepositoryProvider = Provider<CareTasksRepository>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
   final config = ref.watch(appConfigProvider);
   if (config.useMockData) {
     return MockCareTasksRepository();

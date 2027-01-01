@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../domain/entities/memory_item.dart';
+import '../family_portal/resident_provider.dart';
+import '../shared/no_residents_empty_state.dart';
 import '../shared/resident_header.dart';
 import '../shared/ask_kubo_floating_button.dart';
 import 'memory_box_provider.dart';
@@ -121,6 +123,25 @@ class MemoryBoxScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final resident = ref.watch(activeResidentProvider);
+    if (resident == null) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: SafeArea(
+          child: Column(
+            children: [
+              const ResidentHeader(activeTabIndex: 1),
+              Expanded(
+                child: NoResidentsEmptyState(
+                  onRefresh: () =>
+                      ref.read(residentRosterProvider.notifier).refresh(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final memoryState = ref.watch(memoryBoxProvider);
     final notifier = ref.read(memoryBoxProvider.notifier);
 

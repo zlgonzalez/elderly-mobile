@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../data/repositories/mock_care_tasks_repository.dart';
+import '../../../data/repositories/care_tasks_repository.dart';
 import '../../../domain/entities/regimen_plan.dart';
 import '../../a2ui/regimen_a2ui_surface.dart';
 import '../care_tasks_provider.dart';

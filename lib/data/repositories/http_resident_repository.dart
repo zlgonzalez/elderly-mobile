@@ -12,7 +12,7 @@ class HttpResidentRepository implements ResidentRepository {
 
   @override
   Future<Resident?> getResident(String id) async {
-    final backendUuid = ResidentFixtures.toBackendUuid(id);
+    final backendUuid = Uri.encodeComponent(ResidentFixtures.toBackendUuid(id));
     final res = await _apiClient.get('/patients/$backendUuid');
     if (res is Map<String, dynamic>) {
       return _mapPatientToResident(res, fallbackId: id);
@@ -56,7 +56,8 @@ class HttpResidentRepository implements ResidentRepository {
 
   @override
   Future<void> updateResident(Resident resident) async {
-    final backendUuid = ResidentFixtures.toBackendUuid(resident.id);
+    final backendUuid =
+        Uri.encodeComponent(ResidentFixtures.toBackendUuid(resident.id));
     await _apiClient.patch('/patients/$backendUuid', body: {
       'avatar_url': resident.avatarUrl,
       'biography': resident.biography,

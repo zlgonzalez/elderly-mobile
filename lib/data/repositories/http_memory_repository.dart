@@ -88,7 +88,8 @@ class HttpMemoryRepository implements MemoryRepository {
 
   @override
   Future<bool> deleteMemory(String residentId, String memoryId) async {
-    await _apiClient.delete('/memories/$memoryId');
+    final safeId = Uri.encodeComponent(memoryId);
+    await _apiClient.delete('/memories/$safeId');
     return true;
   }
 }

@@ -51,14 +51,15 @@ class _CustomFoodSheetState extends ConsumerState<CustomFoodSheet> {
     );
 
     try {
-      await ref.read(mealTrackerProvider.notifier).addCustomFood(food);
+      final created =
+          await ref.read(mealTrackerProvider.notifier).addCustomFood(food);
       if (!mounted) return;
-      widget.onAddCustomFood(food);
+      widget.onAddCustomFood(created);
       Navigator.of(context).pop();
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Custom food "${food.name}" added to library'),
+          content: Text('Custom food "${created.name}" added to library'),
           backgroundColor: AppColors.primary,
         ),
       );

@@ -42,7 +42,7 @@
 > **Distilled — owned by code at `android/`.** (no spec yet) The implementation
 > is the source of truth; this section maps it. To change it, `/speckit.specify`
 > the area as usual and `distill` it when the spec ships.
-<!-- blueprint:code path=android sha=e20486e91a2db2d3daab88442666aa3be76666fc -->
+<!-- blueprint:code path=android sha=86348014c4e3e408f53c58c2105f5038fbe03a8d -->
 
 Android native host shell that embeds the Flutter engine and configures Gradle builds, launcher icons, and manifests. At a glance:
 
@@ -72,7 +72,7 @@ For exact behavior, read the code under `assets/`. Do not restate it here.
 > **Distilled — owned by code at `ios/`.** (no spec yet) The implementation
 > is the source of truth; this section maps it. To change it, `/speckit.specify`
 > the area as usual and `distill` it when the spec ships.
-<!-- blueprint:code path=ios sha=2cedcba88c84738d02dd52cd04a96a100d915bf3 -->
+<!-- blueprint:code path=ios sha=eca6b1f2887fcf32fa3e06748f64b5bc4c23696b -->
 
 iOS native host shell that bootstraps the Flutter engine, plugins, storyboards, and Xcode bundle metadata. At a glance:
 
@@ -86,7 +86,7 @@ For exact behavior, read the code under `ios/`. Do not restate it here.
 <!-- blueprint:section state=distilled owner=specs/000-product-baseline -->
 > **Distilled — owned by `specs/000-product-baseline`** (implemented at `lib/core/`).
 > The full behavioral requirements live in that spec, which is the source of truth.
-<!-- blueprint:code path=lib/core sha=0059f660eb9703e9230c0b2164f634d2be0849de -->
+<!-- blueprint:code path=lib/core sha=6be07eb9a7e585bb50f9855288c857ce4c918d9e -->
 
 Cross-cutting application infrastructure: runtime environment/server URL configuration, HTTP API client with W3C tracing, GoRouter navigation shell, zero-PII telemetry pipeline, and light theme tokens. At a glance:
 
@@ -104,7 +104,7 @@ Do not restate those details here — this section indexes the spec.
 <!-- blueprint:section state=distilled owner=specs/000-product-baseline -->
 > **Distilled — owned by `specs/000-product-baseline`** (implemented at `lib/data/`).
 > The full behavioral requirements live in that spec, which is the source of truth.
-<!-- blueprint:code path=lib/data sha=99784d4ef8964903a8f00484439023be2a352ac8 -->
+<!-- blueprint:code path=lib/data sha=bc235be862a6a359827553d21813a582b2811ea3 -->
 
 Data access layer providing abstract repository contracts, paired Mock and HTTP implementations, demo seed fixtures, and local demo-reset orchestration. At a glance:
 
@@ -121,7 +121,7 @@ Do not restate those details here — this section indexes the spec.
 <!-- blueprint:section state=distilled owner=specs/000-product-baseline -->
 > **Distilled — owned by `specs/000-product-baseline`** (implemented at `lib/domain/`).
 > The full behavioral requirements live in that spec, which is the source of truth.
-<!-- blueprint:code path=lib/domain sha=2274ca4ee76ecb6377f37740e44c926303fa8459 -->
+<!-- blueprint:code path=lib/domain sha=5deed186edc960fb36329a4d7c3f212c0598d25b -->
 
 Pure Dart domain model defining the immutable entities, enums, clinical validation rules, and JSON mappers shared across data and presentation layers. At a glance:
 
@@ -138,7 +138,7 @@ Do not restate those details here — this section indexes the spec.
 <!-- blueprint:section state=distilled owner=specs/000-product-baseline -->
 > **Distilled — owned by `specs/000-product-baseline`** (implemented at `lib/presentation/`).
 > The full behavioral requirements live in that spec, which is the source of truth.
-<!-- blueprint:code path=lib/presentation sha=dedf285d02e9970255b13827c4a3d3a78c88d926 -->
+<!-- blueprint:code path=lib/presentation sha=85312cc60205f983c62169e8e3a4d5fe9d650cff -->
 
 Riverpod state notifiers and responsive Flutter UI screens across all user workflows: authentication, Family Portal, Their Story, Memory Box, Mood Journal, Care Tasks & AI Regimen planning, Health & Vitals, Meal Tracking, Activity Guide, AI Assistant drawer, and Server Settings. At a glance:
 
@@ -156,7 +156,7 @@ Do not restate those details here — this section indexes the spec.
 <!-- blueprint:section state=distilled owner=specs/000-product-baseline -->
 > **Distilled — owned by `specs/000-product-baseline`** (implemented at `lib/main.dart`).
 > The full behavioral requirements live in that spec, which is the source of truth.
-<!-- blueprint:code path=lib/main.dart sha=ffb2cc52a8b0b74901c1c4979d3c84493409668d -->
+<!-- blueprint:code path=lib/main.dart sha=7ea0c4086ce156753d24397d299dfd41d5139516 -->
 
 Application entrypoint that initializes Flutter bindings, telemetry, Hive config storage, and launches the Riverpod-wrapped MontessoriCareApp. At a glance:
 
@@ -172,7 +172,7 @@ Do not restate those details here — this section indexes the spec.
 > **Distilled — owned by code at `linux/`.** (no spec yet) The implementation
 > is the source of truth; this section maps it. To change it, `/speckit.specify`
 > the area as usual and `distill` it when the spec ships.
-<!-- blueprint:code path=linux sha=090caac750464503cf208a8bce8f822cdedfd364 -->
+<!-- blueprint:code path=linux sha=c37c76c1ddc578efc9c64f9a06129014f69c1221 -->
 
 Linux desktop host shell built with CMake and GTK to embed the Flutter engine. At a glance:
 
@@ -187,7 +187,7 @@ For exact behavior, read the code under `linux/`. Do not restate it here.
 > **Distilled — owned by code at `macos/`.** (no spec yet) The implementation
 > is the source of truth; this section maps it. To change it, `/speckit.specify`
 > the area as usual and `distill` it when the spec ships.
-<!-- blueprint:code path=macos sha=10070f5b7c7fb664425905b2ba1efb167f12ce08 -->
+<!-- blueprint:code path=macos sha=fe8170348a07eacba82642dd9300f3fc3a07d968 -->
 
 macOS desktop host shell that configures the Cocoa window, entitlements, and Flutter view controller. At a glance:
 
@@ -202,7 +202,7 @@ For exact behavior, read the code under `macos/`. Do not restate it here.
 > **Distilled — owned by code at `test/`.** (no spec yet) The implementation
 > is the source of truth; this section maps it. To change it, `/speckit.specify`
 > the area as usual and `distill` it when the spec ships.
-<!-- blueprint:code path=test sha=cf8860e42371926b717c99a49074197b0dba6183 -->
+<!-- blueprint:code path=test sha=1628d6d37f56fd0e53442f6a23b3e3a30165a5de -->
 
 Automated verification suite covering unit logic, widget screens/modals, end-to-end regimen specs, and Android/iOS platform harnesses. At a glance:
 
@@ -233,7 +233,7 @@ For exact behavior, read the code under `web/`. Do not restate it here.
 > **Distilled — owned by code at `windows/`.** (no spec yet) The implementation
 > is the source of truth; this section maps it. To change it, `/speckit.specify`
 > the area as usual and `distill` it when the spec ships.
-<!-- blueprint:code path=windows sha=9a06d64dbc8d50f869db87e8cc11820ce9805823 -->
+<!-- blueprint:code path=windows sha=52406685a6e2eaf5695d18777798b35536394cc7 -->
 
 Windows desktop host shell built with CMake and Win32 to host the Flutter engine. At a glance:
 
@@ -246,7 +246,7 @@ For exact behavior, read the code under `windows/`. Do not restate it here.
 ## Regimen Timeout Sync & Delivery
 <!-- blueprint:section state=distilled owner=specs/000-product-baseline -->
 > **Distilled — owned by `specs/000-product-baseline`.** (implemented at `lib/presentation/a2ui/`, `lib/presentation/care_tasks/`, and `lib/data/repositories/`) The full detail lives in the canonical baseline spec, which is the source of truth. This section is a summary + index.
-<!-- blueprint:code path=lib/presentation/a2ui sha=15f5bb7c6c984048b23a8d7ac3f3c6714ebe0455 -->
+<!-- blueprint:code path=lib/presentation/a2ui sha=1bd68d768f4c3d907f8f5956e9379d51026761e1 -->
 
 Delivers non-blocking background batch regimen completion with direct-by-job-ID fallback polling and renders both preview and applied activity reviews via the official Dart A2UI v1.0 renderer. At a glance:
 
@@ -333,7 +333,7 @@ the check gate (endpoints on the map, evidence tracked in git).
 <!-- blueprint:relation from=lib/core to=lib/presentation kind=uses evidence=lib/core/router/app_router.dart#ResponsiveLayout -->
 <!-- blueprint:relation from=lib/data to=lib/core kind=uses evidence=lib/data/repositories/http_care_tasks_repository.dart#ApiClient -->
 <!-- blueprint:relation from=lib/data to=lib/domain kind=uses evidence=lib/data/repositories/care_tasks_repository.dart#RegimenPlan -->
-<!-- blueprint:relation from=lib/data to=lib/presentation kind=uses evidence=lib/data/local/profile_storage_manager.dart#residentProvider -->
+<!-- blueprint:relation from=lib/data to=lib/presentation kind=uses evidence=lib/data/repositories/care_tasks_repository.dart#authProvider -->
 <!-- blueprint:relation from=lib/presentation to=lib kind=uses evidence=lib/presentation/shared/responsive_layout.dart#rootScaffoldMessengerKey -->
 <!-- blueprint:relation from=lib/presentation to=lib/core kind=uses evidence=lib/presentation/shared/server_settings_modal.dart#ServerSettingsModal -->
 <!-- blueprint:relation from=lib/presentation to=lib/data kind=uses evidence=lib/presentation/auth/auth_provider.dart#authRepositoryProvider -->

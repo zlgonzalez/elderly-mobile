@@ -35,24 +35,32 @@ class HealthVitalsState {
 class HealthVitalsNotifier extends StateNotifier<HealthVitalsState> {
   final HealthVitalsRepository _repository;
   final String _residentId;
+  int _loadToken = 0;
 
   HealthVitalsNotifier({
     required HealthVitalsRepository repository,
     required String residentId,
   })  : _repository = repository,
         _residentId = residentId,
-        super(const HealthVitalsState(isLoading: true)) {
-    loadVitals();
+        super(HealthVitalsState(isLoading: residentId.isNotEmpty)) {
+    if (_residentId.isNotEmpty) {
+      loadVitals();
+    }
   }
 
   Future<void> loadVitals() async {
+    if (_residentId.isEmpty) {
+      state = const HealthVitalsState(isLoading: false);
+      return;
+    }
+    final token = ++_loadToken;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final items = await _repository.getVitals(_residentId);
-      if (!mounted) return;
+      if (!mounted || token != _loadToken) return;
       state = state.copyWith(vitals: items, isLoading: false, clearError: true);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || token != _loadToken) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e is ApiException ? e.message : e.toString(),
@@ -61,6 +69,8 @@ class HealthVitalsNotifier extends StateNotifier<HealthVitalsState> {
   }
 
   Future<void> recordVitals(VitalSign entry) async {
+    if (_residentId.isEmpty) return;
+    ++_loadToken;
     final created = await _repository.recordVitals(_residentId, entry);
     if (!mounted) return;
     state = state.copyWith(vitals: [created, ...state.vitals], clearError: true);
@@ -69,6 +79,6 @@ class HealthVitalsNotifier extends StateNotifier<HealthVitalsState> {
 
 final healthVitalsProvider = StateNotifierProvider<HealthVitalsNotifier, HealthVitalsState>((ref) {
   final repo = ref.watch(healthVitalsRepositoryProvider);
-  final resident = ref.watch(residentProvider);
-  return HealthVitalsNotifier(repository: repo, residentId: resident.id);
+  final residentId = ref.watch(activeResidentProvider.select((r) => r?.id)) ?? '';
+  return HealthVitalsNotifier(repository: repo, residentId: residentId);
 });

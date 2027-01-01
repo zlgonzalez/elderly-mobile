@@ -76,24 +76,32 @@ class MemoryBoxState {
 class MemoryBoxNotifier extends StateNotifier<MemoryBoxState> {
   final MemoryRepository _repository;
   final String _residentId;
+  int _loadToken = 0;
 
   MemoryBoxNotifier({
     required MemoryRepository repository,
     required String residentId,
   })  : _repository = repository,
         _residentId = residentId,
-        super(const MemoryBoxState(isLoading: true)) {
-    loadMemories();
+        super(MemoryBoxState(isLoading: residentId.isNotEmpty)) {
+    if (_residentId.isNotEmpty) {
+      loadMemories();
+    }
   }
 
   Future<void> loadMemories() async {
+    if (_residentId.isEmpty) {
+      state = const MemoryBoxState(isLoading: false);
+      return;
+    }
+    final token = ++_loadToken;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final items = await _repository.getMemories(_residentId);
-      if (!mounted) return;
+      if (!mounted || token != _loadToken) return;
       state = state.copyWith(memories: items, isLoading: false, clearError: true);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || token != _loadToken) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e is ApiException ? e.message : e.toString(),
@@ -122,6 +130,8 @@ class MemoryBoxNotifier extends StateNotifier<MemoryBoxState> {
   }
 
   Future<void> addMemory(MemoryItem memory) async {
+    if (_residentId.isEmpty) return;
+    ++_loadToken;
     final created = await _repository.createMemory(_residentId, memory);
     if (!mounted) return;
     state = state.copyWith(
@@ -131,6 +141,8 @@ class MemoryBoxNotifier extends StateNotifier<MemoryBoxState> {
   }
 
   Future<void> removeMemory(String memoryId) async {
+    if (_residentId.isEmpty) return;
+    ++_loadToken;
     final success = await _repository.deleteMemory(_residentId, memoryId);
     if (!mounted) return;
     if (success) {
@@ -144,6 +156,6 @@ class MemoryBoxNotifier extends StateNotifier<MemoryBoxState> {
 
 final memoryBoxProvider = StateNotifierProvider<MemoryBoxNotifier, MemoryBoxState>((ref) {
   final repo = ref.watch(memoryRepositoryProvider);
-  final resident = ref.watch(residentProvider);
-  return MemoryBoxNotifier(repository: repo, residentId: resident.id);
+  final residentId = ref.watch(activeResidentProvider.select((r) => r?.id)) ?? '';
+  return MemoryBoxNotifier(repository: repo, residentId: residentId);
 });

@@ -15,6 +15,7 @@ class InactivityTimeoutController {
 
   DateTime _lastActivityAt;
   DateTime? _lastPersistedAt;
+  final Stopwatch _monotonicClock = Stopwatch();
   bool _isActive = false;
   bool _warningVisible = false;
   int _warningSecondsRemaining = 0;
@@ -41,6 +42,9 @@ class InactivityTimeoutController {
   void start() {
     _isActive = true;
     _lastActivityAt = _clock();
+    _monotonicClock
+      ..reset()
+      ..start();
     _warningVisible = false;
     _persistActivityIfDue(force: true);
     _scheduleTimers();
@@ -48,6 +52,7 @@ class InactivityTimeoutController {
 
   void stop() {
     _isActive = false;
+    _monotonicClock.stop();
     _cancelTimers();
     if (_warningVisible) {
       _warningVisible = false;
@@ -68,6 +73,9 @@ class InactivityTimeoutController {
     }
 
     _lastActivityAt = now;
+    _monotonicClock
+      ..reset()
+      ..start();
     _persistActivityIfDue(force: fromWarningAction);
     if (_warningVisible) {
       _warningVisible = false;
@@ -86,14 +94,15 @@ class InactivityTimeoutController {
       return;
     }
     if (state == AppLifecycleState.resumed) {
-      final elapsed = _clock().difference(_lastActivityAt);
-      if (elapsed.isNegative) {
-        // Wall-clock moved backward: reset baseline so session cannot be extended indefinitely.
-        _lastActivityAt = _clock();
-        _persistActivityIfDue(force: true);
-        _scheduleTimers();
+      final wallElapsed = _clock().difference(_lastActivityAt);
+      if (wallElapsed.isNegative) {
+        // Wall-clock moved backward: fail closed immediately so tampering cannot extend sessions.
+        _triggerTimeout();
         return;
       }
+      final monotonicElapsed = _monotonicClock.elapsed;
+      final elapsed =
+          monotonicElapsed > wallElapsed ? monotonicElapsed : wallElapsed;
       if (elapsed >= timeout) {
         _triggerTimeout();
         return;

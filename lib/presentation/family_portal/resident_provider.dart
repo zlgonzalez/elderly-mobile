@@ -65,6 +65,7 @@ class ResidentRosterNotifier extends StateNotifier<ResidentRosterState> {
   final bool _isCaregiver;
   final bool _isAuthenticated;
   final void Function(Resident)? _onActiveResidentChanged;
+  int _refreshToken = 0;
 
   ResidentRosterNotifier({
     required ResidentRepository residentRepo,
@@ -86,6 +87,7 @@ class ResidentRosterNotifier extends StateNotifier<ResidentRosterState> {
 
   Future<void> refresh({String? preferResidentId}) async {
     if (!mounted) return;
+    final token = ++_refreshToken;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final residents = await _residentRepo.listResidents();
@@ -97,7 +99,7 @@ class ResidentRosterNotifier extends StateNotifier<ResidentRosterState> {
           pending = state.pendingRequests;
         }
       }
-      if (!mounted) return;
+      if (!mounted || token != _refreshToken) return;
 
       String? nextActiveId = preferResidentId ?? state.activeResidentId;
       if (residents.isEmpty) {
@@ -121,7 +123,7 @@ class ResidentRosterNotifier extends StateNotifier<ResidentRosterState> {
         _onActiveResidentChanged?.call(active);
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || token != _refreshToken) return;
       state = state.copyWith(
         isLoading: false,
         hasLoaded: true,
@@ -181,29 +183,31 @@ class ResidentRosterNotifier extends StateNotifier<ResidentRosterState> {
 }
 
 class ResidentNotifier extends StateNotifier<Resident> {
-  static String _lastSelectedResidentId = ResidentFixtures.margaretThompson.id;
-
+  String _selectedResidentId;
   final ResidentRepository? _repository;
 
   ResidentNotifier([dynamic firstParam, Resident? initialResident])
       : _repository = firstParam is ResidentRepository ? firstParam : null,
+        _selectedResidentId = (firstParam is Resident
+                ? firstParam.id
+                : (initialResident?.id ??
+                    ResidentFixtures.margaretThompson.id)),
         super(firstParam is Resident
             ? firstParam
-            : (initialResident ??
-                ResidentFixtures.findById(_lastSelectedResidentId)));
+            : (initialResident ?? ResidentFixtures.margaretThompson));
 
   void selectResident(Resident resident) {
-    _lastSelectedResidentId = resident.id;
+    _selectedResidentId = resident.id;
     state = resident;
   }
 
   Future<void> selectById(String id) async {
-    _lastSelectedResidentId = id;
+    _selectedResidentId = id;
     final repo = _repository;
     if (repo != null) {
       try {
         final resident = await repo.getResident(id);
-        if (resident != null && mounted && _lastSelectedResidentId == id) {
+        if (resident != null && mounted && _selectedResidentId == id) {
           state = resident;
           return;
         }
@@ -223,6 +227,7 @@ class ResidentNotifier extends StateNotifier<Resident> {
     String? cognitiveStage,
     List<String>? motorLimitations,
   }) async {
+    final targetId = state.id;
     final updated = state.copyWith(
       cognitiveCapability: cognitiveCapability.trim(),
       physicalCapability: physicalCapability.trim(),
@@ -233,31 +238,37 @@ class ResidentNotifier extends StateNotifier<Resident> {
     if (repo != null) {
       await repo.updateResident(updated);
     }
-    if (mounted) {
+    if (mounted && state.id == targetId) {
       state = updated;
     }
     return updated;
   }
 
   void resetToDemo() {
-    _lastSelectedResidentId = ResidentFixtures.margaretThompson.id;
+    _selectedResidentId = ResidentFixtures.margaretThompson.id;
     state = ResidentFixtures.margaretThompson;
   }
 }
 
 final residentProvider =
     StateNotifierProvider<ResidentNotifier, Resident>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
   final repo = ref.watch(residentRepositoryProvider);
   return ResidentNotifier(repo);
 });
 
 final residentRosterProvider =
     StateNotifierProvider<ResidentRosterNotifier, ResidentRosterState>((ref) {
-  final authState = ref.watch(authProvider);
+  final authIdentity = ref.watch(
+    authProvider.select((s) => (s.user?.id, s.user?.role, s.user?.linkedResidentId)),
+  );
   final residentRepo = ref.watch(residentRepositoryProvider);
   final accessRepo = ref.watch(caregiverAccessRepositoryProvider);
-  final isCaregiver = authState.user?.role == UserRole.visitingCaregiver;
-  final isAuthenticated = authState.user != null;
+  final userId = authIdentity.$1;
+  final userRole = authIdentity.$2;
+  final linked = authIdentity.$3;
+  final isCaregiver = userRole == UserRole.visitingCaregiver;
+  final isAuthenticated = userId != null;
 
   final notifier = ResidentRosterNotifier(
     residentRepo: residentRepo,
@@ -270,7 +281,6 @@ final residentRosterProvider =
     },
   );
   if (isAuthenticated) {
-    final linked = authState.user?.linkedResidentId;
     notifier.refresh(
       preferResidentId: (linked != null && linked.isNotEmpty) ? linked : null,
     );
