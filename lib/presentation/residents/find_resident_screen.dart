@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../domain/entities/caregiver_access.dart';
 import '../family_portal/resident_provider.dart';
+import '../shared/widgets/kubo_authorized_image.dart';
 import 'add_resident_provider.dart';
 
 /// Exact-match resident lookup & family-approval request flow (/residents/add/find)
@@ -335,22 +336,17 @@ class _MatchCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              CircleAvatar(
+              KuboAuthorizedAvatar(
                 radius: 26,
                 backgroundColor: AppColors.primaryLight,
-                backgroundImage: res.avatarUrl.startsWith('http')
-                    ? NetworkImage(res.avatarUrl)
-                    : null,
-                child: !res.avatarUrl.startsWith('http')
-                    ? Text(
-                        res.displayName.isNotEmpty ? res.displayName[0] : 'R',
-                        style: const TextStyle(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 20,
-                        ),
-                      )
-                    : null,
+                avatarUrl: res.avatarUrl,
+                fallbackText:
+                    res.displayName.isNotEmpty ? res.displayName[0] : 'R',
+                textStyle: const TextStyle(
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 20,
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(

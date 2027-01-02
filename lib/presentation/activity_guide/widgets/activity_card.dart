@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/entities/care_task.dart';
 import '../../../domain/entities/montessori_activity.dart';
+import '../../../domain/entities/user_profile.dart';
 import '../../a2ui/step_text_formatter.dart';
+import '../../auth/auth_provider.dart';
 import '../../care_tasks/care_tasks_provider.dart';
 import '../../family_portal/resident_provider.dart';
 
@@ -92,6 +94,8 @@ class _ActivityCardState extends ConsumerState<ActivityCard> {
   @override
   Widget build(BuildContext context) {
     final a = widget.activity;
+    final isFamilyReadOnly =
+        ref.watch(authProvider).user?.role == UserRole.familyMember;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -428,21 +432,22 @@ class _ActivityCardState extends ConsumerState<ActivityCard> {
               ),
             ],
 
-            const SizedBox(height: 12),
-
-            // Action: Schedule to Care Tasks
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _scheduleActivity,
-                icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                label: const Text('Schedule to Care Tasks'),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            // Action: Schedule to Care Tasks (caregivers/admins only)
+            if (!isFamilyReadOnly) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _scheduleActivity,
+                  icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                  label: const Text('Schedule to Care Tasks'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),

@@ -21,27 +21,70 @@ class ConnectionTestResult {
   });
 }
 
+/// Holds mutable authentication/session state shared across [ApiClient]
+/// instances within a session scope.
+///
+/// Defaults to [ApiSessionStore.shared] for backwards compatibility, while
+/// allowing isolated instances in Riverpod overrides and unit tests.
+class ApiSessionStore {
+  static final ApiSessionStore shared = ApiSessionStore();
+
+  String? authToken;
+  String? refreshToken;
+  String? institutionId;
+  String? baseUrl;
+  String? resolvedLocalBaseUrl;
+
+  /// Monotonic session epoch incremented on every logout / token clear to
+  /// prevent in-flight 401 refresh calls from resurrecting a logged-out session.
+  int sessionEpoch = 0;
+  int lastUnauthorizedEpoch = -1;
+
+  Future<bool> Function()? refreshHandler;
+  VoidCallback? unauthorizedHandler;
+  Object? handlerOwner;
+  Future<bool>? refreshInFlight;
+
+  void clearSession() {
+    sessionEpoch++;
+    authToken = null;
+    refreshToken = null;
+    institutionId = null;
+    resolvedLocalBaseUrl = null;
+    refreshInFlight = null;
+  }
+
+  void configureAuthHandlers({
+    Object? owner,
+    Future<bool> Function()? onRefreshToken,
+    VoidCallback? onUnauthorized,
+  }) {
+    handlerOwner = owner;
+    refreshHandler = onRefreshToken;
+    unauthorizedHandler = onUnauthorized;
+  }
+
+  void clearAuthHandlers({Object? owner}) {
+    if (owner == null || identical(handlerOwner, owner)) {
+      handlerOwner = null;
+      refreshHandler = null;
+      unauthorizedHandler = null;
+    }
+  }
+
+  void reset() {
+    clearSession();
+    baseUrl = null;
+    lastUnauthorizedEpoch = -1;
+    clearAuthHandlers();
+  }
+}
+
 /// Central HTTP Client for backend microservices.
 /// Provides standardized authentication headers, JSON encoding/decoding,
 /// epoch-guarded coalesced 401 token refresh, and typed error handling.
 class ApiClient {
-  static String? _sharedAuthToken;
-  static String? _sharedRefreshToken;
-  static String? _sharedInstitutionId;
-  static String? _sharedBaseUrl;
-  static String? _resolvedLocalBaseUrl;
-
-  /// Monotonic session epoch incremented on every logout / token clear to
-  /// prevent in-flight 401 refresh calls from resurrecting a logged-out session.
-  static int _sessionEpoch = 0;
-  static int _lastUnauthorizedEpoch = -1;
-
-  /// Optional hooks registered by AuthNotifier for 401 handling.
-  static Future<bool> Function()? _sharedRefreshHandler;
-  static VoidCallback? _sharedUnauthorizedHandler;
-  static Object? _sharedHandlerOwner;
-  static Future<bool>? _refreshInFlight;
-
+  final ApiSessionStore _session;
   final String baseUrl;
   String? _authToken;
   String? _refreshToken;
@@ -54,6 +97,7 @@ class ApiClient {
 
   ApiClient({
     required this.baseUrl,
+    ApiSessionStore? sessionStore,
     String? initialAuthToken,
     String? initialRefreshToken,
     String? initialInstitutionId,
@@ -61,32 +105,30 @@ class ApiClient {
     http.Client? httpClient,
     Future<bool> Function()? onRefreshToken,
     VoidCallback? onUnauthorized,
-  })  : _httpClient = httpClient ?? TelemetryHttpClient(),
+  })  : _session = sessionStore ?? ApiSessionStore.shared,
+        _httpClient = httpClient ?? TelemetryHttpClient(),
         _ownsHttpClient = httpClient == null,
         _onRefreshToken = onRefreshToken,
         _onUnauthorized = onUnauthorized {
     // FR-006: Clear shared auth tokens immediately if base URL changed.
-    if (_sharedBaseUrl != null && _sharedBaseUrl != baseUrl) {
-      clearSharedSession();
+    if (_session.baseUrl != null && _session.baseUrl != baseUrl) {
+      _session.clearSession();
     }
-    _sharedBaseUrl = baseUrl;
-    _authToken = initialAuthToken ?? _sharedAuthToken;
-    _refreshToken = initialRefreshToken ?? _sharedRefreshToken;
-    _activeInstitutionId = initialInstitutionId ?? _sharedInstitutionId;
+    _session.baseUrl = baseUrl;
+    _authToken = initialAuthToken ?? _session.authToken;
+    _refreshToken = initialRefreshToken ?? _session.refreshToken;
+    _activeInstitutionId = initialInstitutionId ?? _session.institutionId;
   }
 
-  static String? get sharedAuthToken => _sharedAuthToken;
-  static String? get sharedRefreshToken => _sharedRefreshToken;
-  static int get sessionEpoch => _sessionEpoch;
+  static String? get sharedAuthToken => ApiSessionStore.shared.authToken;
+  static String? get sharedRefreshToken => ApiSessionStore.shared.refreshToken;
+  static int get sessionEpoch => ApiSessionStore.shared.sessionEpoch;
+
+  int get currentSessionEpoch => _session.sessionEpoch;
 
   /// Clears all shared auth tokens and institution state (e.g., on base URL change or logout).
   static void clearSharedSession() {
-    _sessionEpoch++;
-    _sharedAuthToken = null;
-    _sharedRefreshToken = null;
-    _sharedInstitutionId = null;
-    _resolvedLocalBaseUrl = null;
-    _refreshInFlight = null;
+    ApiSessionStore.shared.clearSession();
   }
 
   /// Registers process-wide 401 refresh and unauthorized callbacks.
@@ -95,26 +137,21 @@ class ApiClient {
     Future<bool> Function()? onRefreshToken,
     VoidCallback? onUnauthorized,
   }) {
-    _sharedHandlerOwner = owner;
-    _sharedRefreshHandler = onRefreshToken;
-    _sharedUnauthorizedHandler = onUnauthorized;
+    ApiSessionStore.shared.configureAuthHandlers(
+      owner: owner,
+      onRefreshToken: onRefreshToken,
+      onUnauthorized: onUnauthorized,
+    );
   }
 
   /// Clears process-wide handlers only if owned by [owner].
   static void clearAuthHandlers({Object? owner}) {
-    if (owner == null || identical(_sharedHandlerOwner, owner)) {
-      _sharedHandlerOwner = null;
-      _sharedRefreshHandler = null;
-      _sharedUnauthorizedHandler = null;
-    }
+    ApiSessionStore.shared.clearAuthHandlers(owner: owner);
   }
 
   @visibleForTesting
   static void resetForTesting() {
-    clearSharedSession();
-    _sharedBaseUrl = null;
-    _lastUnauthorizedEpoch = -1;
-    clearAuthHandlers();
+    ApiSessionStore.shared.reset();
   }
 
   void close() {
@@ -130,8 +167,8 @@ class ApiClient {
   String get _effectiveBaseUrl =>
       ((baseUrl == 'http://127.0.0.1:8080/api/v1' ||
                   baseUrl == 'http://10.0.2.2:8080/api/v1') &&
-              _resolvedLocalBaseUrl != null)
-          ? _resolvedLocalBaseUrl!
+              _session.resolvedLocalBaseUrl != null)
+          ? _session.resolvedLocalBaseUrl!
           : baseUrl;
 
   void setAuthToken(
@@ -140,34 +177,30 @@ class ApiClient {
     bool isNewSession = false,
   }) {
     if (isNewSession) {
-      _sessionEpoch++;
-      _refreshInFlight = null;
+      _session.sessionEpoch++;
+      _session.refreshInFlight = null;
     }
     _authToken = token;
-    _sharedAuthToken = token;
+    _session.authToken = token;
     if (refreshToken != null) {
       _refreshToken = refreshToken;
-      _sharedRefreshToken = refreshToken;
+      _session.refreshToken = refreshToken;
     } else if (isNewSession) {
       _refreshToken = null;
-      _sharedRefreshToken = null;
+      _session.refreshToken = null;
     }
   }
 
   void setRefreshToken(String? refreshToken) {
     _refreshToken = refreshToken;
-    _sharedRefreshToken = refreshToken;
+    _session.refreshToken = refreshToken;
   }
 
   void clearAuthToken() {
-    _sessionEpoch++;
     _authToken = null;
     _refreshToken = null;
     _activeInstitutionId = null;
-    _sharedAuthToken = null;
-    _sharedRefreshToken = null;
-    _sharedInstitutionId = null;
-    _refreshInFlight = null;
+    _session.clearSession();
   }
 
   void setActiveInstitutionId(String? institutionId) {
@@ -176,13 +209,13 @@ class ApiClient {
             ? institutionId.trim()
             : null;
     _activeInstitutionId = normalized;
-    _sharedInstitutionId = normalized;
+    _session.institutionId = normalized;
   }
 
   Map<String, String> get _headers {
     // Keep instance token synced with shared rotated token across multi-instance clients.
-    final effectiveToken = _sharedAuthToken ?? _authToken;
-    final effectiveInstitution = _sharedInstitutionId ?? _activeInstitutionId;
+    final effectiveToken = _session.authToken ?? _authToken;
+    final effectiveInstitution = _session.institutionId ?? _activeInstitutionId;
     final headers = <String, String>{
       'Content-Type': 'application/json',
       'Accept': 'application/json',
@@ -266,32 +299,72 @@ class ApiClient {
         normalized.startsWith('/auth/onboarding');
   }
 
+  /// Returns true when [pathOrUrl] targets the backend's protected media
+  /// endpoint (`/api/v1/media/...`), either as a relative path or an absolute
+  /// URL pointing at this client's configured API host.
+  bool isProtectedMediaUrl(String? pathOrUrl) {
+    return extractMediaEndpoint(pathOrUrl) != null;
+  }
+
+  /// Extracts the `/media/...` endpoint relative to `baseUrl` (which includes
+  /// `/api/v1`) when [pathOrUrl] points to a protected backend media resource.
+  /// Returns `null` for external third-party URLs or local assets.
+  String? extractMediaEndpoint(String? pathOrUrl) {
+    if (pathOrUrl == null || pathOrUrl.isEmpty) {
+      return null;
+    }
+    final trimmed = pathOrUrl.trim();
+    if (trimmed.startsWith('assets/')) {
+      return null;
+    }
+    if (trimmed.startsWith('/api/v1/media/')) {
+      return trimmed.substring('/api/v1'.length);
+    }
+    if (trimmed.startsWith('/media/')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      try {
+        final uri = Uri.parse(trimmed);
+        final baseUri = Uri.parse(_effectiveBaseUrl);
+        final sameHost = uri.host.toLowerCase() == baseUri.host.toLowerCase();
+        if (sameHost && uri.path.startsWith('/api/v1/media/')) {
+          final endpoint = uri.path.substring('/api/v1'.length);
+          return uri.hasQuery ? '$endpoint?${uri.query}' : endpoint;
+        }
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
   /// Coalesces concurrent 401 refresh attempts into a single in-flight refresh call,
-  /// guarded by [_sessionEpoch] so a logout/clear cannot be resurrected.
+  /// guarded by [_session.sessionEpoch] so a logout/clear cannot be resurrected.
   Future<bool> _attemptTokenRefresh() async {
-    final handler = _onRefreshToken ?? _sharedRefreshHandler;
+    final handler = _onRefreshToken ?? _session.refreshHandler;
     if (handler == null) return false;
 
-    final existingInFlight = _refreshInFlight;
+    final existingInFlight = _session.refreshInFlight;
     if (existingInFlight != null) {
       final refreshed = await existingInFlight;
       if (refreshed) {
-        _authToken = _sharedAuthToken ?? _authToken;
-        _refreshToken = _sharedRefreshToken ?? _refreshToken;
+        _authToken = _session.authToken ?? _authToken;
+        _refreshToken = _session.refreshToken ?? _refreshToken;
       }
       return refreshed;
     }
 
-    final epochAtStart = _sessionEpoch;
+    final epochAtStart = _session.sessionEpoch;
     final completer = Completer<bool>();
     final future = completer.future;
-    _refreshInFlight = future;
+    _session.refreshInFlight = future;
     try {
       final refreshed = await handler();
-      final stillSameSession = refreshed && epochAtStart == _sessionEpoch;
+      final stillSameSession = refreshed && epochAtStart == _session.sessionEpoch;
       if (stillSameSession) {
-        _authToken = _sharedAuthToken ?? _authToken;
-        _refreshToken = _sharedRefreshToken ?? _refreshToken;
+        _authToken = _session.authToken ?? _authToken;
+        _refreshToken = _session.refreshToken ?? _refreshToken;
       }
       completer.complete(stillSameSession);
       return stillSameSession;
@@ -299,8 +372,8 @@ class ApiClient {
       completer.complete(false);
       return false;
     } finally {
-      if (identical(_refreshInFlight, future)) {
-        _refreshInFlight = null;
+      if (identical(_session.refreshInFlight, future)) {
+        _session.refreshInFlight = null;
       }
     }
   }
@@ -308,13 +381,13 @@ class ApiClient {
   void _triggerUnauthorized(int epochAtRequest) {
     // Only trigger unauthorized callback once per active session epoch.
     // Never wipe a newer session if this 401 belongs to a stale epoch.
-    if (epochAtRequest != _sessionEpoch ||
-        _lastUnauthorizedEpoch == epochAtRequest) {
+    if (epochAtRequest != _session.sessionEpoch ||
+        _session.lastUnauthorizedEpoch == epochAtRequest) {
       return;
     }
-    _lastUnauthorizedEpoch = epochAtRequest;
+    _session.lastUnauthorizedEpoch = epochAtRequest;
     clearAuthToken();
-    (_onUnauthorized ?? _sharedUnauthorizedHandler)?.call();
+    (_onUnauthorized ?? _session.unauthorizedHandler)?.call();
   }
 
   /// Tests reachability of a candidate base URL (or this client's `baseUrl`)
@@ -379,21 +452,21 @@ class ApiClient {
     }
   }
 
-  Future<dynamic> _executeWithAuthRetry({
+  Future<http.Response> _executeRawWithAuthRetry({
     required String method,
     required String endpoint,
     required Future<http.Response> Function(Map<String, String> headers) send,
     required Duration timeout,
   }) async {
     final uri = _buildUri(endpoint);
-    final epochAtRequest = _sessionEpoch;
-    final sentToken = _sharedAuthToken ?? _authToken;
+    final epochAtRequest = _session.sessionEpoch;
+    final sentToken = _session.authToken ?? _authToken;
     try {
       final response = await send(_headers).timeout(timeout);
       if (response.statusCode == 401 && !_isAuthBypassEndpoint(endpoint)) {
         // Stale-epoch 401: session already changed while this request was in flight.
         // Never refresh or replay User A's request under User B's credentials.
-        if (epochAtRequest != _sessionEpoch) {
+        if (epochAtRequest != _session.sessionEpoch) {
           throw const ApiException(
             statusCode: 401,
             message: 'Session changed while request was in flight.',
@@ -402,19 +475,19 @@ class ApiClient {
 
         // If another request already rotated the token while this one was in flight,
         // retry directly with the rotated token instead of triggering a duplicate refresh.
-        if (_sharedAuthToken != null &&
-            _sharedAuthToken != sentToken &&
-            epochAtRequest == _sessionEpoch) {
-          _authToken = _sharedAuthToken;
+        if (_session.authToken != null &&
+            _session.authToken != sentToken &&
+            epochAtRequest == _session.sessionEpoch) {
+          _authToken = _session.authToken;
           final retryResponse = await send(_headers).timeout(timeout);
           if (retryResponse.statusCode == 401) {
             _triggerUnauthorized(epochAtRequest);
           }
-          return _handleResponse(retryResponse);
+          return retryResponse;
         }
 
         final refreshed = await _attemptTokenRefresh();
-        if (epochAtRequest != _sessionEpoch) {
+        if (epochAtRequest != _session.sessionEpoch) {
           throw const ApiException(
             statusCode: 401,
             message: 'Session changed while request was in flight.',
@@ -425,12 +498,12 @@ class ApiClient {
           if (retryResponse.statusCode == 401) {
             _triggerUnauthorized(epochAtRequest);
           }
-          return _handleResponse(retryResponse);
+          return retryResponse;
         } else {
           _triggerUnauthorized(epochAtRequest);
         }
       }
-      return _handleResponse(response);
+      return response;
     } on ApiException {
       rethrow;
     } on TimeoutException catch (e) {
@@ -455,12 +528,61 @@ class ApiClient {
     }
   }
 
+  Future<dynamic> _executeWithAuthRetry({
+    required String method,
+    required String endpoint,
+    required Future<http.Response> Function(Map<String, String> headers) send,
+    required Duration timeout,
+  }) async {
+    final response = await _executeRawWithAuthRetry(
+      method: method,
+      endpoint: endpoint,
+      send: send,
+      timeout: timeout,
+    );
+    return _handleResponse(response);
+  }
+
+  /// Performs an authenticated GET request returning the raw [http.Response]
+  /// (used for media endpoints that return either presigned JSON or image bytes).
+  Future<http.Response> getRaw(
+    String endpoint, {
+    Map<String, dynamic>? queryParameters,
+    Map<String, String>? extraHeaders,
+    Duration? timeout,
+  }) async {
+    final uri = _buildUri(endpoint, queryParameters);
+    final effectiveTimeout = timeout ?? requestTimeout;
+    if (kDebugMode) {
+      debugPrint(
+          '[ApiClient] GET(raw) $uri (token: ${(_session.authToken ?? _authToken) != null ? "yes" : "no"})');
+    }
+    final response = await _executeRawWithAuthRetry(
+      method: 'GET',
+      endpoint: endpoint,
+      timeout: effectiveTimeout,
+      send: (headers) {
+        final merged = extraHeaders == null || extraHeaders.isEmpty
+            ? headers
+            : {...headers, ...extraHeaders};
+        return _httpClient != null
+            ? _httpClient.get(uri, headers: merged)
+            : http.get(uri, headers: merged);
+      },
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      // Reuse standardized error parsing for non-2xx responses.
+      _handleResponse(response);
+    }
+    return response;
+  }
+
   Future<dynamic> get(String endpoint,
       {Map<String, dynamic>? queryParameters}) async {
     final uri = _buildUri(endpoint, queryParameters);
     if (kDebugMode) {
       debugPrint(
-          '[ApiClient] GET $uri (token: ${(_sharedAuthToken ?? _authToken) != null ? "yes" : "no"})');
+          '[ApiClient] GET $uri (token: ${(_session.authToken ?? _authToken) != null ? "yes" : "no"})');
     }
     return _executeWithAuthRetry(
       method: 'GET',
@@ -619,10 +741,18 @@ class ApiException implements Exception {
   String toString() => 'ApiException: $statusCode ($message)';
 }
 
+/// Riverpod provider for the active [ApiSessionStore].
+/// Defaults to [ApiSessionStore.shared] for backwards compatibility and can be
+/// overridden with an isolated `ApiSessionStore()` per container in tests.
+final apiSessionStoreProvider = Provider<ApiSessionStore>((ref) {
+  return ApiSessionStore.shared;
+});
+
 /// Riverpod provider for ApiClient configured with AppConfig.apiBaseUrl
 final apiClientProvider = Provider<ApiClient>((ref) {
   final apiBaseUrl = ref.watch(appConfigProvider.select((c) => c.apiBaseUrl));
-  final client = ApiClient(baseUrl: apiBaseUrl);
+  final sessionStore = ref.watch(apiSessionStoreProvider);
+  final client = ApiClient(baseUrl: apiBaseUrl, sessionStore: sessionStore);
   ref.onDispose(client.close);
   return client;
 });

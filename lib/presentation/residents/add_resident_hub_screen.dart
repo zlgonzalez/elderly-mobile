@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../data/repositories/caregiver_access_repository.dart';
 import '../../domain/entities/caregiver_access.dart';
 import '../family_portal/resident_provider.dart';
+import '../shared/widgets/kubo_authorized_image.dart';
 import 'add_resident_provider.dart';
 
 /// Hub screen (/residents/add) presenting the three clear paths:
@@ -259,21 +260,15 @@ class _DemoResidentTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
             children: [
-              CircleAvatar(
+              KuboAuthorizedAvatar(
                 radius: 24,
                 backgroundColor: AppColors.primaryLight,
-                backgroundImage: demo.avatarUrl.startsWith('http')
-                    ? NetworkImage(demo.avatarUrl)
-                    : null,
-                child: !demo.avatarUrl.startsWith('http')
-                    ? Text(
-                        initial,
-                        style: const TextStyle(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      )
-                    : null,
+                avatarUrl: demo.avatarUrl,
+                fallbackText: initial,
+                textStyle: const TextStyle(
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(

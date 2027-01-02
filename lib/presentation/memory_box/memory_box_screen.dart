@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../domain/entities/memory_item.dart';
+import '../../domain/entities/user_profile.dart';
+import '../auth/auth_provider.dart';
 import '../family_portal/resident_provider.dart';
 import '../shared/no_residents_empty_state.dart';
 import '../shared/resident_header.dart';
 import '../shared/ask_kubo_floating_button.dart';
+import '../shared/widgets/kubo_authorized_image.dart';
 import 'memory_box_provider.dart';
 import 'widgets/add_memory_sheet.dart';
 
@@ -50,17 +53,15 @@ class MemoryBoxScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (memory.mediaUrl != null &&
-                  memory.mediaUrl!.isNotEmpty &&
-                  memory.mediaUrl!.startsWith('http')) ...[
+              if (memory.mediaUrl != null && memory.mediaUrl!.trim().isNotEmpty) ...[
                 ClipRRect(
                   borderRadius: BorderRadius.circular(12),
-                  child: Image.network(
-                    memory.mediaUrl!,
+                  child: KuboAuthorizedImage(
+                    url: memory.mediaUrl!,
                     height: 200,
                     width: double.infinity,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(
+                    errorBuilder: (_) => Container(
                       height: 120,
                       color: AppColors.surfaceVariant,
                       child: const Center(
@@ -144,6 +145,8 @@ class MemoryBoxScreen extends ConsumerWidget {
     }
     final memoryState = ref.watch(memoryBoxProvider);
     final notifier = ref.read(memoryBoxProvider.notifier);
+    final isFamilyReadOnly =
+        ref.watch(authProvider).user?.role == UserRole.familyMember;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -178,14 +181,15 @@ class MemoryBoxScreen extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  ElevatedButton.icon(
-                    onPressed: () => _openAddMemorySheet(context),
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Add Memory'),
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  if (!isFamilyReadOnly)
+                    ElevatedButton.icon(
+                      onPressed: () => _openAddMemorySheet(context),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Add Memory'),
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -240,11 +244,13 @@ class MemoryBoxScreen extends ConsumerWidget {
                               const Icon(Icons.photo_album_outlined, size: 48, color: AppColors.textMuted),
                               const SizedBox(height: 12),
                               const Text('No memories found'),
-                              const SizedBox(height: 8),
-                              OutlinedButton(
-                                onPressed: () => _openAddMemorySheet(context),
-                                child: const Text('Contribute first memory'),
-                              ),
+                              if (!isFamilyReadOnly) ...[
+                                const SizedBox(height: 8),
+                                OutlinedButton(
+                                  onPressed: () => _openAddMemorySheet(context),
+                                  child: const Text('Contribute first memory'),
+                                ),
+                              ],
                             ],
                           ),
                         )
@@ -282,17 +288,15 @@ class MemoryBoxScreen extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (memory.mediaUrl != null &&
-                memory.mediaUrl!.isNotEmpty &&
-                memory.mediaUrl!.startsWith('http'))
+            if (memory.mediaUrl != null && memory.mediaUrl!.trim().isNotEmpty)
               ClipRRect(
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-                child: Image.network(
-                  memory.mediaUrl!,
+                child: KuboAuthorizedImage(
+                  url: memory.mediaUrl!,
                   height: 160,
                   width: double.infinity,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
+                  errorBuilder: (_) => Container(
                     height: 100,
                     color: AppColors.surfaceVariant,
                     child: const Center(

@@ -8,6 +8,7 @@ import '../../domain/entities/resident.dart';
 import '../../domain/entities/user_profile.dart';
 import '../auth/auth_provider.dart';
 import '../family_portal/resident_provider.dart';
+import 'widgets/kubo_authorized_image.dart';
 
 /// Scoped resident switcher showing only residents the user can access,
 /// a non-selectable "Waiting for approval" section for pending caregiver requests,
@@ -242,20 +243,15 @@ class _AccessibleResidentTile extends StatelessWidget {
           minVerticalPadding: 12,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          leading: CircleAvatar(
+          leading: KuboAuthorizedAvatar(
+            radius: 20,
             backgroundColor: AppColors.primaryLight,
-            backgroundImage: resident.avatarUrl.startsWith('http')
-                ? NetworkImage(resident.avatarUrl)
-                : null,
-            child: !resident.avatarUrl.startsWith('http')
-                ? Text(
-                    initial,
-                    style: const TextStyle(
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  )
-                : null,
+            avatarUrl: resident.avatarUrl,
+            fallbackText: initial,
+            textStyle: const TextStyle(
+              color: AppColors.primary,
+              fontWeight: FontWeight.bold,
+            ),
           ),
           title: Row(
             children: [
