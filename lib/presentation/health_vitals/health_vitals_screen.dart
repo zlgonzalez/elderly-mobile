@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
+import '../../domain/entities/user_profile.dart';
 import '../../domain/entities/vital_sign.dart';
+import '../auth/auth_provider.dart';
 import '../family_portal/resident_provider.dart';
 import '../shared/no_residents_empty_state.dart';
 import '../shared/resident_header.dart';
@@ -37,6 +39,8 @@ class HealthVitalsScreen extends ConsumerWidget {
       );
     }
     final vitalsState = ref.watch(healthVitalsProvider);
+    final isFamilyReadOnly =
+        ref.watch(authProvider).user?.role == UserRole.familyMember;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -127,9 +131,11 @@ class HealthVitalsScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 16),
 
-                    // Physical State Logger (Record Vitals Form)
-                    RecordVitalsForm(key: ValueKey('vitals_form_${resident.id}')),
-                    const SizedBox(height: 16),
+                    // Physical State Logger (Record Vitals Form — caregivers/admins only)
+                    if (!isFamilyReadOnly) ...[
+                      RecordVitalsForm(key: ValueKey('vitals_form_${resident.id}')),
+                      const SizedBox(height: 16),
+                    ],
 
                     // Meal Logger (Nutrition & Meals)
                     MealTrackerWidget(key: ValueKey('meal_tracker_${resident.id}')),

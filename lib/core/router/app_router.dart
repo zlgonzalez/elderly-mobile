@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_config.dart';
+import '../../domain/entities/user_profile.dart';
 import 'navigator_keys.dart';
 export 'navigator_keys.dart' show rootNavigatorKey, rootScaffoldMessengerKey;
 import '../../presentation/auth/demo_login_screen.dart';
@@ -41,16 +42,30 @@ final routerProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _RouterRefreshNotifier();
   ref.onDispose(refreshNotifier.dispose);
 
-  // Re-evaluate GoRouter redirect whenever auth state or dev-tools flag changes
+  // Re-evaluate GoRouter redirect whenever auth state, user role, or dev-tools flag changes
   // (e.g., cold-start restoreSession(), unrecoverable 401 logout, inactivity logout).
   ref.listen<bool>(
     authProvider.select((s) => s.isAuthenticated),
+    (_, __) => refreshNotifier.notify(),
+  );
+  ref.listen<UserRole?>(
+    authProvider.select((s) => s.user?.role),
     (_, __) => refreshNotifier.notify(),
   );
   ref.listen<bool>(
     appConfigProvider.select((c) => c.isDevToolsEnabled),
     (_, __) => refreshNotifier.notify(),
   );
+
+  bool isCaregiverOrAdmin() {
+    final role = ref.read(authProvider).user?.role;
+    return role == UserRole.visitingCaregiver || role == UserRole.admin;
+  }
+
+  bool isFamilyMember() {
+    final role = ref.read(authProvider).user?.role;
+    return role == UserRole.familyMember;
+  }
 
   final router = GoRouter(
     initialLocation: '/',
@@ -88,22 +103,35 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/residents/add',
         parentNavigatorKey: rootNavigatorKey,
+        redirect: (context, state) {
+          if (!isCaregiverOrAdmin()) return '/portal';
+          return null;
+        },
         builder: (context, state) => const AddResidentHubScreen(),
       ),
       GoRoute(
         path: '/residents/add/new',
         parentNavigatorKey: rootNavigatorKey,
+        redirect: (context, state) {
+          if (!isCaregiverOrAdmin()) return '/portal';
+          return null;
+        },
         builder: (context, state) => const CreateResidentScreen(),
       ),
       GoRoute(
         path: '/residents/add/find',
         parentNavigatorKey: rootNavigatorKey,
+        redirect: (context, state) {
+          if (!isCaregiverOrAdmin()) return '/portal';
+          return null;
+        },
         builder: (context, state) => const FindResidentScreen(),
       ),
       GoRoute(
         path: '/residents/:patientId/caregivers',
         parentNavigatorKey: rootNavigatorKey,
         redirect: (context, state) {
+          if (!isFamilyMember()) return '/portal';
           final id = state.pathParameters['patientId'];
           return _isSafeRouteId(id) ? null : '/portal';
         },
@@ -120,6 +148,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/caregiver-requests/:requestId',
         parentNavigatorKey: rootNavigatorKey,
         redirect: (context, state) {
+          if (!isFamilyMember()) return '/portal';
           final id = state.pathParameters['requestId'];
           return _isSafeRouteId(id) ? null : '/portal';
         },

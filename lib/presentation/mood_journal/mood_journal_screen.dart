@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../domain/entities/mood_entry.dart';
+import '../../domain/entities/user_profile.dart';
+import '../auth/auth_provider.dart';
 import '../family_portal/resident_provider.dart';
 import '../shared/no_residents_empty_state.dart';
 import '../shared/resident_header.dart';
@@ -36,6 +38,8 @@ class MoodJournalScreen extends ConsumerWidget {
       );
     }
     final moodState = ref.watch(moodJournalProvider);
+    final isFamilyReadOnly =
+        ref.watch(authProvider).user?.role == UserRole.familyMember;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -56,29 +60,32 @@ class MoodJournalScreen extends ConsumerWidget {
                     _buildWeeklyTrendsCard(context, moodState.moods),
                     const SizedBox(height: 16),
 
-                    // Log Current Mood Action Button
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        showModalBottomSheet(
-                          context: context,
-                          isScrollControlled: true,
-                          backgroundColor: Colors.transparent,
-                          builder: (_) => const LogMoodSheet(),
-                        );
-                      },
-                      icon: const Icon(Icons.sentiment_satisfied_alt_outlined),
-                      label: const Text('Log Current Mood'),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+                    // Log Current Mood Action Button (caregivers/admins only; family is read-only)
+                    if (!isFamilyReadOnly) ...[
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          showModalBottomSheet(
+                            context: context,
+                            isScrollControlled: true,
+                            backgroundColor: Colors.transparent,
+                            builder: (_) => const LogMoodSheet(),
+                          );
+                        },
+                        icon: const Icon(Icons.sentiment_satisfied_alt_outlined),
+                        label: const Text('Log Current Mood'),
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 20),
+                      const SizedBox(height: 20),
+                    ],
 
                     // Mood History Section
-                    _buildMoodHistorySection(context, moodState),
+                    _buildMoodHistorySection(context, moodState,
+                        isReadOnly: isFamilyReadOnly),
                   ],
                 ),
               ),
@@ -191,7 +198,11 @@ class MoodJournalScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildMoodHistorySection(BuildContext context, MoodJournalState state) {
+  Widget _buildMoodHistorySection(
+    BuildContext context,
+    MoodJournalState state, {
+    bool isReadOnly = false,
+  }) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -245,9 +256,11 @@ class MoodJournalScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    const Text(
-                      'Tap "Log Current Mood" above to record emotional wellbeing.',
-                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    Text(
+                      isReadOnly
+                          ? 'Caregiver mood observations will appear here once recorded.'
+                          : 'Tap "Log Current Mood" above to record emotional wellbeing.',
+                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                       textAlign: TextAlign.center,
                     ),
                   ],

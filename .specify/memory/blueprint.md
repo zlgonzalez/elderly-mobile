@@ -86,7 +86,7 @@ For exact behavior, read the code under `ios/`. Do not restate it here.
 <!-- blueprint:section state=distilled owner=specs/000-product-baseline -->
 > **Distilled — owned by `specs/000-product-baseline`** (implemented at `lib/core/`).
 > The full behavioral requirements live in that spec, which is the source of truth.
-<!-- blueprint:code path=lib/core sha=6be07eb9a7e585bb50f9855288c857ce4c918d9e -->
+<!-- blueprint:code path=lib/core sha=e4452170f0d0f40c7d0e1844a8e4882a74056fa0 -->
 
 Cross-cutting application infrastructure: runtime environment/server URL configuration, HTTP API client with W3C tracing, GoRouter navigation shell, zero-PII telemetry pipeline, and light theme tokens. At a glance:
 
@@ -138,7 +138,7 @@ Do not restate those details here — this section indexes the spec.
 <!-- blueprint:section state=distilled owner=specs/000-product-baseline -->
 > **Distilled — owned by `specs/000-product-baseline`** (implemented at `lib/presentation/`).
 > The full behavioral requirements live in that spec, which is the source of truth.
-<!-- blueprint:code path=lib/presentation sha=85312cc60205f983c62169e8e3a4d5fe9d650cff -->
+<!-- blueprint:code path=lib/presentation sha=aefd9f5b02d51e74f6018a89b69e3c06396dffe1 -->
 
 Riverpod state notifiers and responsive Flutter UI screens across all user workflows: authentication, Family Portal, Their Story, Memory Box, Mood Journal, Care Tasks & AI Regimen planning, Health & Vitals, Meal Tracking, Activity Guide, AI Assistant drawer, and Server Settings. At a glance:
 
@@ -202,7 +202,7 @@ For exact behavior, read the code under `macos/`. Do not restate it here.
 > **Distilled — owned by code at `test/`.** (no spec yet) The implementation
 > is the source of truth; this section maps it. To change it, `/speckit.specify`
 > the area as usual and `distill` it when the spec ships.
-<!-- blueprint:code path=test sha=1628d6d37f56fd0e53442f6a23b3e3a30165a5de -->
+<!-- blueprint:code path=test sha=ddebeae716fe972cec4550ec0ba40d09119c61fa -->
 
 Automated verification suite covering unit logic, widget screens/modals, end-to-end regimen specs, and Android/iOS platform harnesses. At a glance:
 

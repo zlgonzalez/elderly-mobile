@@ -5,6 +5,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../domain/entities/memory_item.dart';
 import '../../auth/auth_provider.dart';
 import '../../family_portal/resident_provider.dart';
+import '../../shared/widgets/kubo_authorized_image.dart';
 import '../memory_box_provider.dart';
 
 class AddMemorySheet extends ConsumerStatefulWidget {
@@ -24,29 +25,14 @@ class _AddMemorySheetState extends ConsumerState<AddMemorySheet> {
 
   MemoryFormat _selectedFormat = MemoryFormat.photo;
   DateTime _selectedDate = DateTime.now();
-  String? _selectedPresetImage;
+  String? _selectedThemeTag;
 
-  final List<Map<String, String>> _presetPhotos = [
-    {
-      'label': 'Wedding & Family',
-      'url': '/api/v1/media/memories/wedding_1965.png',
-    },
-    {
-      'label': 'Garden & Courtyard',
-      'url': '/api/v1/media/memories/garden_bloom.png',
-    },
-    {
-      'label': 'Teaching & Mentorship',
-      'url': '/api/v1/media/memories/teaching_1968.png',
-    },
-    {
-      'label': 'Autumn Nature Walk',
-      'url': '/api/v1/media/memories/autumn_walk.png',
-    },
-    {
-      'label': 'Letters & Keepsakes',
-      'url': '/api/v1/media/memories/story_letter.png',
-    },
+  static const List<({String label, String tag, IconData icon})> _presetThemes = [
+    (label: 'Family', tag: '#family', icon: Icons.favorite_outline),
+    (label: 'Garden', tag: '#garden', icon: Icons.local_florist_outlined),
+    (label: 'Teaching', tag: '#career', icon: Icons.school_outlined),
+    (label: 'Nature', tag: '#nature', icon: Icons.park_outlined),
+    (label: 'Keepsakes', tag: '#keepsakes', icon: Icons.auto_stories_outlined),
   ];
 
   @override
@@ -83,11 +69,11 @@ class _AddMemorySheetState extends ConsumerState<AddMemorySheet> {
             .toList();
 
     String? mediaUrl = _urlController.text.trim();
-    if (mediaUrl.isEmpty && _selectedPresetImage != null) {
-      mediaUrl = _selectedPresetImage;
-    }
-    if (mediaUrl != null && mediaUrl.isEmpty) {
+    if (mediaUrl.isEmpty) {
       mediaUrl = null;
+    }
+    if (_selectedThemeTag != null && !tags.contains(_selectedThemeTag)) {
+      tags.add(_selectedThemeTag!);
     }
 
     final memory = MemoryItem(
@@ -242,7 +228,7 @@ class _AddMemorySheetState extends ConsumerState<AddMemorySheet> {
               // Media / Content based on format
               if (_selectedFormat == MemoryFormat.photo || _selectedFormat == MemoryFormat.video) ...[
                 Text(
-                  'Select or paste photo',
+                  'Choose a theme or paste a photo URL',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         fontWeight: FontWeight.bold,
                         color: AppColors.textSecondary,
@@ -250,48 +236,50 @@ class _AddMemorySheetState extends ConsumerState<AddMemorySheet> {
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
-                  height: 64,
+                  height: 68,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
-                    itemCount: _presetPhotos.length,
+                    itemCount: _presetThemes.length,
                     separatorBuilder: (_, __) => const SizedBox(width: 8),
                     itemBuilder: (context, idx) {
-                      final item = _presetPhotos[idx];
-                      final isSelected = _selectedPresetImage == item['url'];
+                      final item = _presetThemes[idx];
+                      final isSelected = _selectedThemeTag == item.tag;
                       return InkWell(
                         onTap: () {
                           setState(() {
-                            _selectedPresetImage = item['url'];
-                            _urlController.text = item['url']!;
+                            _selectedThemeTag = isSelected ? null : item.tag;
                           });
                         },
+                        borderRadius: BorderRadius.circular(12),
                         child: Container(
-                          width: 80,
+                          width: 84,
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
                               color: isSelected ? AppColors.primary : AppColors.borderLight,
-                              width: isSelected ? 2.5 : 1,
+                              width: isSelected ? 2 : 1,
                             ),
-                            color: AppColors.surfaceVariant,
+                            color: isSelected
+                                ? AppColors.primary.withValues(alpha: 0.12)
+                                : AppColors.surfaceVariant,
                           ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                Image.network(
-                                  ref.read(apiClientProvider).resolveMediaUrl(item['url']!),
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => const Icon(Icons.image, color: AppColors.primary),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(item.icon, size: 22, color: AppColors.primary),
+                              const SizedBox(height: 4),
+                              Text(
+                                item.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                  color: AppColors.primary,
                                 ),
-                                if (isSelected)
-                                  Container(
-                                    color: AppColors.primary.withOpacity(0.3),
-                                    child: const Icon(Icons.check, color: Colors.white),
-                                  ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       );
@@ -301,11 +289,31 @@ class _AddMemorySheetState extends ConsumerState<AddMemorySheet> {
                 const SizedBox(height: 8),
                 TextFormField(
                   controller: _urlController,
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: 'Or paste a photo URL...',
                     prefixIcon: Icon(Icons.link),
                   ),
                 ),
+                if (_urlController.text.trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: KuboAuthorizedImage(
+                      url: _urlController.text.trim(),
+                      height: 120,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_) => Container(
+                        height: 80,
+                        color: AppColors.surfaceVariant,
+                        child: const Center(
+                          child: Icon(Icons.image_outlined, color: AppColors.primary),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
               ],
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../domain/entities/care_task.dart';
+import '../../domain/entities/user_profile.dart';
 import '../../domain/entities/regimen_plan.dart';
 import '../auth/auth_provider.dart';
 import '../a2ui/regimen_a2ui_surface.dart';
@@ -200,6 +201,7 @@ class CareTasksScreen extends ConsumerWidget {
     final notifier = ref.read(careTasksProvider.notifier);
     final user = ref.watch(authProvider).user;
     final canManageRegimen = canManageRegimenFor(user);
+    final isFamilyReadOnly = user?.role == UserRole.familyMember;
     final residentId = activeResident.id;
     final batchState = ref.watch(regimenBatchProvider);
     final hasActiveBatch =
@@ -252,17 +254,19 @@ class CareTasksScreen extends ConsumerWidget {
                             ],
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        ElevatedButton.icon(
-                          onPressed: () => _openAddTaskSheet(context),
-                          icon: const Icon(Icons.add, size: 18),
-                          label: const Text('Add Task'),
-                          style: ElevatedButton.styleFrom(
-                            minimumSize: const Size(48, 48),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 10),
+                        if (!isFamilyReadOnly) ...[
+                          const SizedBox(width: 8),
+                          ElevatedButton.icon(
+                            onPressed: () => _openAddTaskSheet(context),
+                            icon: const Icon(Icons.add, size: 18),
+                            label: const Text('Add Task'),
+                            style: ElevatedButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 10),
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -387,7 +391,12 @@ class CareTasksScreen extends ConsumerWidget {
                               const SizedBox(height: 8),
                           itemBuilder: (context, index) {
                             final task = taskState.filteredTasks[index];
-                            return _buildTaskCard(context, ref, task);
+                            return _buildTaskCard(
+                              context,
+                              ref,
+                              task,
+                              isFamilyReadOnly: isFamilyReadOnly,
+                            );
                           },
                         ),
             ),
@@ -401,7 +410,12 @@ class CareTasksScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildTaskCard(BuildContext context, WidgetRef ref, CareTask task) {
+  Widget _buildTaskCard(
+    BuildContext context,
+    WidgetRef ref,
+    CareTask task, {
+    bool isFamilyReadOnly = false,
+  }) {
     final isCompleted = task.status == TaskStatus.completed;
     final isSkipped = task.status == TaskStatus.skipped;
     final hasRichMontessori = task.materials.isNotEmpty ||
@@ -627,23 +641,25 @@ class CareTasksScreen extends ConsumerWidget {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    ElevatedButton.icon(
-                      onPressed: () => _handleCompleteTask(context, ref, task),
-                      icon: const Icon(Icons.check, size: 16),
-                      label: const Text('Complete'),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 8),
+                    if (!isFamilyReadOnly) ...[
+                      ElevatedButton.icon(
+                        onPressed: () => _handleCompleteTask(context, ref, task),
+                        icon: const Icon(Icons.check, size: 16),
+                        label: const Text('Complete'),
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 8),
+                        ),
                       ),
-                    ),
-                    OutlinedButton(
-                      onPressed: () => _handleSkipTask(context, ref, task),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 8),
+                      OutlinedButton(
+                        onPressed: () => _handleSkipTask(context, ref, task),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 8),
+                        ),
+                        child: const Text('Skip'),
                       ),
-                      child: const Text('Skip'),
-                    ),
+                    ],
                     TextButton.icon(
                       onPressed: () =>
                           _openTaskDetailSheet(context, ref, task),

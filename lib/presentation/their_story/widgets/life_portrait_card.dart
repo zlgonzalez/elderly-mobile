@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/entities/resident.dart';
+import '../../shared/widgets/kubo_authorized_image.dart';
 
 class LifePortraitCard extends StatelessWidget {
   final Resident resident;
@@ -21,22 +22,17 @@ class LifePortraitCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              CircleAvatar(
+              KuboAuthorizedAvatar(
                 radius: 30,
                 backgroundColor: AppColors.surfaceVariant,
-                backgroundImage: (resident.avatarUrl.isNotEmpty && resident.avatarUrl.startsWith('http'))
-                    ? NetworkImage(resident.avatarUrl)
-                    : null,
-                child: (resident.avatarUrl.isEmpty || !resident.avatarUrl.startsWith('http'))
-                    ? Text(
-                        resident.name.substring(0, 1),
-                        style: const TextStyle(
-                          fontSize: 26,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary,
-                        ),
-                      )
-                    : null,
+                avatarUrl: resident.avatarUrl,
+                fallbackText:
+                    resident.name.isNotEmpty ? resident.name.substring(0, 1) : '?',
+                textStyle: const TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.primary,
+                ),
               ),
               const SizedBox(width: 16),
               Expanded(

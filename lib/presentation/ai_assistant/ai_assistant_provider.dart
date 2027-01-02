@@ -39,6 +39,7 @@ class AiAssistantNotifier extends StateNotifier<AiAssistantState> {
   final String _residentName;
   final String _residentContextId;
   StreamSubscription<String>? _activeStreamSub;
+  Completer<void>? _activeCompleter;
   int _streamToken = 0;
 
   AiAssistantNotifier({
@@ -53,11 +54,20 @@ class AiAssistantNotifier extends StateNotifier<AiAssistantState> {
     _initWelcome();
   }
 
+  void _completeActiveStream() {
+    final completer = _activeCompleter;
+    _activeCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
+
   @override
   void dispose() {
     _streamToken++;
     _activeStreamSub?.cancel();
     _activeStreamSub = null;
+    _completeActiveStream();
     super.dispose();
   }
 
@@ -81,7 +91,10 @@ class AiAssistantNotifier extends StateNotifier<AiAssistantState> {
     if (_activeStreamSub != null) {
       await _activeStreamSub!.cancel();
       _activeStreamSub = null;
+      _completeActiveStream();
       if (!mounted) return;
+    } else {
+      _completeActiveStream();
     }
     final token = ++_streamToken;
 
@@ -109,6 +122,7 @@ class AiAssistantNotifier extends StateNotifier<AiAssistantState> {
     );
 
     final completer = Completer<void>();
+    _activeCompleter = completer;
     final buffer = StringBuffer();
 
     try {
@@ -184,6 +198,13 @@ class AiAssistantNotifier extends StateNotifier<AiAssistantState> {
         return m;
       }).toList();
       state = state.copyWith(messages: errorList, isGenerating: false);
+    } finally {
+      if (identical(_activeCompleter, completer)) {
+        _activeCompleter = null;
+      }
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
     }
   }
 
@@ -191,6 +212,7 @@ class AiAssistantNotifier extends StateNotifier<AiAssistantState> {
     _streamToken++;
     _activeStreamSub?.cancel();
     _activeStreamSub = null;
+    _completeActiveStream();
     if (!mounted) return;
     state = state.copyWith(isGenerating: false);
     _initWelcome();

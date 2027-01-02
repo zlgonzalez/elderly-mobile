@@ -12,11 +12,11 @@
 
 | Role | Description | Key Capabilities |
 | :--- | :--- | :--- |
-| **Family Member** (`familyMember`) | Relative linked to a resident profile | Sign in (demo or credentials), view Family Portal & Their Story, add/delete memories, log mood entries, view/manage care tasks and regimens, log vitals and meals, browse Montessori activities, ask Kubo AI |
-| **Visiting Caregiver** (`visitingCaregiver`) | Care staff member supporting residents | Same care, clinical, activity, and AI workflows as Family Member, with caregiver attribution on recorded entries |
-| **Administrator** (`admin`) | Facility/platform administrator | Full access across resident profiles, demo resets, and care/clinical workflows |
+| **Family Member** (`familyMember`) | Relative linked to a resident profile | Sign in (demo or credentials), read-only view of Family Portal, Their Story, Memory Box, Mood Journal, Care Tasks, Health & Vitals, and Activity Guide; ask Kubo AI; view notifications and approve/decline/remove caregiver access requests. Clinical and care write controls are hidden on the client to match backend read-only RBAC (`GET`-only on clinical/care domains). |
+| **Visiting Caregiver** (`visitingCaregiver`) | Care staff member supporting residents | Full care, clinical, memory, mood, vitals, nutrition, task, regimen generation/refinement, resident onboarding/lookup, and AI workflows with caregiver attribution on recorded entries |
+| **Administrator** (`admin`) | Facility/platform administrator | Full access across resident profiles, demo resets, resident onboarding, and care/clinical workflows |
 
-*(Note: Client-side route guards enforce authentication vs. unauthenticated access, while fine-grained per-role action restrictions are not yet differentiated in the mobile UI `[NEEDS CLARIFICATION: whether family members should be restricted from clinical vitals editing or regimen approval on the client]`.)*
+*(Note: Client-side `GoRouter` route guards enforce both authentication and role boundaries matching backend Casbin RBAC: caregiver/admin-only routes `/residents/add*` redirect `familyMember` to `/portal`, while family-only caregiver-management routes `/residents/:patientId/caregivers` and `/caregiver-requests/:requestId` redirect non-family roles to `/portal`.)*
 
 ---
 
@@ -104,13 +104,14 @@
 ### Requirements
 
 - **FR-023 (Mood Journal & Weekly Trends):** Users MUST be able to log mood entries for the active resident using the six supported mood states (`happy`, `content`, `neutral`, `sad`, `anxious`, `upset`) with optional notes, view chronological mood history, and inspect weekly mood frequency trends.
-- **FR-024 (Memory Box):** Users MUST be able to browse shared family memories for the active resident, inspect full memory details, create new memory entries, and delete existing memories.
+- **FR-024 (Memory Box & Authenticated Media Retrieval):** Users MUST be able to browse shared family memories for the active resident and inspect full memory details; caregivers and administrators MUST be able to create new memory entries and delete existing memories (family members are read-only). All protected backend media URLs (`/api/v1/media/...`) across Memory Box and resident avatars MUST be retrieved through `ApiClient` with Bearer authentication, supporting both production R2 presigned JSON responses (`{"url", "expires_at"}` with session-epoch-scoped caching until shortly before `expires_at`) and local development direct-byte `image/*` responses, and MUST render with DPR-scaled `cacheWidth`/`cacheHeight` decoding bounds.
 - **FR-025 (Montessori Activity Guide):** Users MUST be able to browse and filter curated Montessori activities across five categories (`Practical Life`, `Cognitive`, `Creative`, `Sensory`, `Social`) and by search query, viewing duration, materials, step-by-step instructions, why it matters, dignity tips, safety comfort notes, and script prompts.
 - **FR-026 (Contextual Kubo AI Assistant):** Users MUST be able to open the Kubo AI Assistant drawer from any primary care tab, receiving responses tailored to the active resident and current screen context via streaming or single-shot replies.
 
 ### Acceptance Scenarios
 
-- **Given** a family member logs a `content` mood entry with a note, **When** submitted, **Then** the entry appears in the resident's mood history and updates the weekly trends counts.
+- **Given** a caregiver logs a `content` mood entry with a note, **When** submitted, **Then** the entry appears in the resident's mood history and updates the weekly trends counts.
+- **Given** a signed-in `familyMember` opens Memory Box, Mood Journal, Care Tasks, Health & Vitals, or Activity Guide, **When** the screen renders, **Then** write controls ("Add Memory", "Log Current Mood", "Record Health Vitals", "Save Meal Log", "Add Task", "Complete", "Skip", "Schedule to Care Tasks") are hidden while read-only history and details remain accessible.
 - **Given** a caregiver opens the Kubo AI Assistant while on the Health & Vitals tab, **When** they submit a question, **Then** the assistant includes both the active resident context and the `Health & Vitals` screen context in the request and streams the reply into the drawer.
 
 ---

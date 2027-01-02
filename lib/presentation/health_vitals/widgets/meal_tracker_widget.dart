@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/entities/meal_log.dart';
+import '../../../domain/entities/user_profile.dart';
 import '../../auth/auth_provider.dart';
 import '../../family_portal/resident_provider.dart';
 import '../meal_tracker_provider.dart';
@@ -106,6 +107,8 @@ class _MealTrackerWidgetState extends ConsumerState<MealTrackerWidget> {
   Widget build(BuildContext context) {
     final state = ref.watch(mealTrackerProvider);
     final notifier = ref.read(mealTrackerProvider.notifier);
+    final isFamilyReadOnly =
+        ref.watch(authProvider).user?.role == UserRole.familyMember;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -175,128 +178,130 @@ class _MealTrackerWidgetState extends ConsumerState<MealTrackerWidget> {
           ),
           const SizedBox(height: 16),
 
-          // Log Meal Section
-          Text(
-            'Log Meal Intake',
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                ),
-          ),
-          const SizedBox(height: 8),
+          // Log Meal Section (caregivers/admins only; family is read-only)
+          if (!isFamilyReadOnly) ...[
+            Text(
+              'Log Meal Intake',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+            ),
+            const SizedBox(height: 8),
 
-          // Meal Type Selector
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: MealType.values.map((type) {
-              final isSelected = state.selectedMealType == type;
-              return ChoiceChip(
-                label: Text(type.displayName),
-                selected: isSelected,
-                onSelected: (selected) {
-                  if (selected) notifier.setSelectedMealType(type);
-                },
-                selectedColor: AppColors.surfaceVariant,
-                labelStyle: TextStyle(
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                  color: isSelected ? AppColors.primary : AppColors.textPrimary,
-                ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 12),
-
-          // Dishes selection buttons
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _openFoodLibrary,
-                icon: const Icon(Icons.search, size: 18),
-                label: const Text('Food Library (35+)'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _openCustomFood,
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Custom Food'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          // Selected dishes chips
-          if (_selectedDishes.isNotEmpty) ...[
+            // Meal Type Selector
             Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: _selectedDishes.map((dish) {
-                return Chip(
-                  label: Text('${dish.name} (${dish.portion})'),
-                  deleteIcon: const Icon(Icons.close, size: 14),
-                  onDeleted: () => setState(() => _selectedDishes.remove(dish)),
-                  backgroundColor: AppColors.surfaceVariant,
+              spacing: 8,
+              runSpacing: 8,
+              children: MealType.values.map((type) {
+                final isSelected = state.selectedMealType == type;
+                return ChoiceChip(
+                  label: Text(type.displayName),
+                  selected: isSelected,
+                  onSelected: (selected) {
+                    if (selected) notifier.setSelectedMealType(type);
+                  },
+                  selectedColor: AppColors.surfaceVariant,
+                  labelStyle: TextStyle(
+                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                    color: isSelected ? AppColors.primary : AppColors.textPrimary,
+                  ),
                 );
               }).toList(),
             ),
             const SizedBox(height: 12),
-          ],
 
-          // Actual Intake Percentage
-          Text(
-            'Actual Intake: $_actualIntakePercent%',
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.primary),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [25, 50, 75, 100].map((pct) {
-              final isSel = _actualIntakePercent == pct;
-              String label;
-              if (pct == 25) label = '¼ Eaten (25%)';
-              else if (pct == 50) label = '½ Eaten (50%)';
-              else if (pct == 75) label = '¾ Eaten (75%)';
-              else label = 'All Eaten (100%)';
-
-              return ChoiceChip(
-                label: Text(label),
-                selected: isSel,
-                onSelected: (selected) {
-                  if (selected) setState(() => _actualIntakePercent = pct);
-                },
-                selectedColor: AppColors.surfaceVariant,
-                labelStyle: TextStyle(
-                  fontSize: 12,
-                  fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
-                  color: isSel ? AppColors.primary : AppColors.textPrimary,
+            // Dishes selection buttons
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _openFoodLibrary,
+                  icon: const Icon(Icons.search, size: 18),
+                  label: const Text('Food Library (35+)'),
                 ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 12),
-
-          // Meal Observations
-          TextField(
-            controller: _observationsController,
-            decoration: const InputDecoration(
-              labelText: 'Meal Observations / Notes',
-              hintText: 'e.g. Good appetite, drank all water...',
+                OutlinedButton.icon(
+                  onPressed: _openCustomFood,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Custom Food'),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 14),
+            const SizedBox(height: 10),
 
-          // Submit Meal Button
-          ElevatedButton.icon(
-            onPressed: _submitMeal,
-            icon: const Icon(Icons.check),
-            label: const Text('Save Meal Log'),
-            style: ElevatedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 48),
+            // Selected dishes chips
+            if (_selectedDishes.isNotEmpty) ...[
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _selectedDishes.map((dish) {
+                  return Chip(
+                    label: Text('${dish.name} (${dish.portion})'),
+                    deleteIcon: const Icon(Icons.close, size: 14),
+                    onDeleted: () => setState(() => _selectedDishes.remove(dish)),
+                    backgroundColor: AppColors.surfaceVariant,
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            // Actual Intake Percentage
+            Text(
+              'Actual Intake: $_actualIntakePercent%',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.primary),
             ),
-          ),
-          const SizedBox(height: 20),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [25, 50, 75, 100].map((pct) {
+                final isSel = _actualIntakePercent == pct;
+                String label;
+                if (pct == 25) label = '¼ Eaten (25%)';
+                else if (pct == 50) label = '½ Eaten (50%)';
+                else if (pct == 75) label = '¾ Eaten (75%)';
+                else label = 'All Eaten (100%)';
+
+                return ChoiceChip(
+                  label: Text(label),
+                  selected: isSel,
+                  onSelected: (selected) {
+                    if (selected) setState(() => _actualIntakePercent = pct);
+                  },
+                  selectedColor: AppColors.surfaceVariant,
+                  labelStyle: TextStyle(
+                    fontSize: 12,
+                    fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
+                    color: isSel ? AppColors.primary : AppColors.textPrimary,
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
+
+            // Meal Observations
+            TextField(
+              controller: _observationsController,
+              decoration: const InputDecoration(
+                labelText: 'Meal Observations / Notes',
+                hintText: 'e.g. Good appetite, drank all water...',
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // Submit Meal Button
+            ElevatedButton.icon(
+              onPressed: _submitMeal,
+              icon: const Icon(Icons.check),
+              label: const Text('Save Meal Log'),
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 48),
+              ),
+            ),
+            const SizedBox(height: 20),
+          ],
 
           // Logged Meals History
           Text(
